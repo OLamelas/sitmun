@@ -14,10 +14,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+#### Stack
+
+- **Images**: The ghcr.io package pages of `front`, `backend`, `proxy`, and `mbtiles` get a description, licence, source, and documentation link ([#383](https://github.com/sitmun/sitmun/issues/383)). The images are multi-arch, and GitHub reads a multi-arch package description from the image index annotations, not from the Dockerfile labels the images already had. `tools/scripts/publish-images.sh` now copies each Dockerfile's `org.opencontainers.image.*` labels onto the index after the push, through `tools/scripts/image-index-annotations.sh`. Each Dockerfile also gains `org.opencontainers.image.documentation`. The 1.3.0 packages change only if their tags are published again.
+- **Compose**: `compose.yaml` forwards `SITMUN_CLIENT_UNSAFE_ALLOWED_HOSTS` to the backend and the proxy. In 1.3.0 the variable never reached either container, so a value in `.env` had no effect and self-signed upstream servers kept failing the certificate check ([#378](https://github.com/sitmun/sitmun/issues/378)).
+- **Setup**: `setup.sh` and `setup.ps1` add a newline before appending a missing secret when `.env` does not end with one. The first secret was joined to the last line, for example `COMPOSE_PROFILES=postgresSITMUN_USER_SECRET=…`, which broke that line and left the secret unset ([#390](https://github.com/sitmun/sitmun/issues/390)). `tools/tests/test_setup_compose_secrets.sh` checks both scripts; the `setup.ps1` case needs `pwsh`.
+
 #### Backend Core
 
 - **Database**: An upgrade from a 1.2.x database, whatever file name its Liquibase recorded, or from an Oracle database that took the `26_*` fix for changeset 22c, no longer stops with `upgrade to 1.2.8 first` ([#403](https://github.com/sitmun/sitmun/issues/403)). See `sitmun-backend/CHANGELOG.md`.
 - **Database**: A database upgraded to 1.3.x no longer runs 23 changesets again when the shipped changelog is loaded without the profile master ([#404](https://github.com/sitmun/sitmun/issues/404)). See `sitmun-backend/CHANGELOG.md`.
+- **Proxy token**: A viewer user whose account has a recorded password change (the `admin` after first run, or any user after a password reset) can use private layers and SQL or Web API tasks again; the proxy no longer answers 401 ([#387](https://github.com/sitmun/sitmun/issues/387)). See `sitmun-backend/CHANGELOG.md`.
+- **Territorial roles**: An application with only **Garantizar acceso a territorios hijo** now appears in the viewer for a user whose assignment has **Rol territorial** on, and opens in the child territories of the assigned territory ([#379](https://github.com/sitmun/sitmun/issues/379)). See `sitmun-backend/CHANGELOG.md`.
+- **Capabilities**: In the admin, **Obtener detalles del servicio** and **Obtener tipos de entidad del servicio** work for a WFS service. The backend helper rejected every WFS with «Error del backend» ([#382](https://github.com/sitmun/sitmun/issues/382)). See `sitmun-backend/CHANGELOG.md`.
+- **Feature types**: In the admin layer form, **Cargar propiedades del servicio** reads the fields of a WFS feature type from servers whose schema has no `xsd:` prefix, such as INSPIRE services. It showed «No se ha podido leer el tipo de entidad del WFS» ([#419](https://github.com/sitmun/sitmun/issues/419)). See `sitmun-backend/CHANGELOG.md`.
+
+#### Admin Application
+
+- **Services**: Getting a service's metadata from its server no longer says the changes were saved before the service is saved ([#391](https://github.com/sitmun/sitmun/issues/391)). See `sitmun-admin/CHANGELOG.md`.
+- **Role assignments**: The dialogs that add role assignments in the user, role, and territory forms list every candidate again ([#386](https://github.com/sitmun/sitmun/issues/386)). See `sitmun-admin/CHANGELOG.md`.
+- **Services**: Registering a WMS layer with several styles stores all of them, the first as the default ([#384](https://github.com/sitmun/sitmun/issues/384)). See `sitmun-admin/CHANGELOG.md`.
+- **Services**: On a new service, the layers read from the service are labelled «Capa no registrada» until they are registered, not «Pendiente crear». Saving still creates only the registered layers ([#371](https://github.com/sitmun/sitmun/issues/371)).
+
+#### Viewer Application
+
+- **Map**: The overview map draws a WMTS background instead of staying empty ([#388](https://github.com/sitmun/sitmun/issues/388)). See `sitmun-viewer/CHANGELOG.md`.
+
+### Removed
+
+#### Stack
+
+- **Compose**: `FORCE_USE_OF_PROXY` and `SITMUN_PROXY_MIDDLEWARE_VALIDATE_USER_ACCESS` are removed from `compose.yaml`, the `profiles/*.env` comments, and `DEPLOYMENT.md` ([#389](https://github.com/sitmun/sitmun/issues/389)). Compose passed `FORCE_USE_OF_PROXY` as `SITMUN_PROXY_FORCE`, which the backend never read, and nothing read `SITMUN_PROXY_MIDDLEWARE_VALIDATE_USER_ACCESS`.
+
+#### Backend Core
+
+- **Proxy**: `sitmun.proxy-middleware.force` is removed. Whether a service goes through the proxy depends only on the service's `isProxied` flag ([#389](https://github.com/sitmun/sitmun/issues/389)). See `sitmun-backend/CHANGELOG.md`.
+
 
 ## [1.3.0] - 2026-11-12
 

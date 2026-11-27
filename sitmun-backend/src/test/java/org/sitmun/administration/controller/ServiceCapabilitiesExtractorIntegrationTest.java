@@ -101,6 +101,17 @@ class ServiceCapabilitiesExtractorIntegrationTest extends BaseTest {
 
   @Test
   @WithMockUser(roles = "ADMIN")
+  @DisplayName("WFS GetCapabilities: a bare WFS URL gets service=WFS and is extracted (#382)")
+  void extractKnownWFSService200() throws Exception {
+    postCapabilities(body(html.url("/wfs-200"), "WFS"))
+        .andExpect(MockMvcResultMatchers.status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.type").value("OGC:WFS 2.0.0"))
+        .andExpect(jsonPath("$.asJson['wfs:WFS_Capabilities']").isMap());
+  }
+
+  @Test
+  @WithMockUser(roles = "ADMIN")
   @DisplayName("WMS GetCapabilties: Extract from a GetCapabilities request to a WMS 1.1.1")
   void extractKnownWMSService111() throws Exception {
     postCapabilities(body(html.url("/wms-111") + "?request=GetCapabilities&version=1.1.1", "WMS"))

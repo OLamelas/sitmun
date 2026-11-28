@@ -14,6 +14,7 @@
  * /wfs (same process): WFS 2.0.0 GetCapabilities with GetFeature GET and no CountDefault,
  * plus GetFeature GML2 for type e2e_wfs_point (include-list fields code and place, plus secret).
  * /wfs-inspire: DescribeFeatureType only, an XML Schema with no `xsd:` prefix (INSPIRE style, #419).
+ * /embed/viewer?path=/embedded-map/…: host page that frames the viewer from another origin (#416).
  */
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -352,6 +353,22 @@ const server = createServer((req, res) => {
       'Access-Control-Allow-Origin': '*',
     });
     res.end('<!DOCTYPE html><html><body>e2e-embed-deny</body></html>');
+    return;
+  }
+
+  // A real loopback page, not page.route: Chromium blocks a routed page's frame to
+  // localhost with ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS.
+  if (method === 'GET' && url.pathname === '/embed/viewer') {
+    const path = url.searchParams.get('path') ?? '';
+    if (!/^\/embedded-map\/\d+\/\d+\/[a-z-]+$/i.test(path)) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      res.end('path must be /embedded-map/{app}/{territory}/{lang}');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(
+      `<!DOCTYPE html><html><head><title>host</title></head><body><iframe name="sitmun" src="${urls.viewer}${path}" style="width:1000px;height:700px"></iframe></body></html>`,
+    );
     return;
   }
 

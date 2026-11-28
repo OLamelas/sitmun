@@ -87,6 +87,12 @@ export default defineConfig({
       },
     },
     {
+      name: 'viewer-embedded',
+      testMatch: /embedded-map\.spec\.ts/,
+      dependencies: ['viewer-setup'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
       name: 'viewer-password',
       testMatch: /(password-access|profile-positions|restricted-share-link)\.spec\.ts/,
       dependencies: ['viewer-setup'],

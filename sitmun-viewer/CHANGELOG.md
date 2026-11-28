@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file. The format 
 - **Map**: An application with more than one of Scale, Scale Bar and Scale Selector shows all of them, stacked in the bottom-right corner, without the «Configuration conflict» message ([#374](https://github.com/sitmun/sitmun/issues/374)).
 - **Map**: A map click sends no GetFeatureInfo for a layer whose tree node has Consultable off or whose Capas GFI toggle is off ([#377](https://github.com/sitmun/sitmun/issues/377)).
 - **Map**: A Loaded Layers row keeps its › / ‹ chevron after it is expanded or collapsed ([#172](https://github.com/sitmun/sitmun/issues/172)).
+- **Map**: The embedded map (`embedded-map/:applicationId/:territoryId/:lang`) shows its messages and requests its profile in the address language. It passed that language only to API-SITNA and used the saved or default language for the rest ([#416](https://github.com/sitmun/sitmun/issues/416)).
 - **Map**: A share link saved in 3D reopens in 3D at the same camera; one saved in the flat view stays flat ([#175](https://github.com/sitmun/sitmun/issues/175)).
 - **Map**: A click on the overview tab while the map is still loading opens the overview once the map is ready, instead of being lost ([#450](https://github.com/sitmun/sitmun/issues/450)).
 

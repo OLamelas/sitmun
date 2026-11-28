@@ -32,6 +32,7 @@ import { ShareControlHandler } from 'src/app/controls/handlers/share-control.han
 import { AppConfigService } from 'src/app/services/app-config.service';
 import { ConfigLookupService } from 'src/app/services/config-lookup.service';
 import { ControlRegistryService } from 'src/app/services/control-registry.service';
+import { LanguageService } from 'src/app/services/language.service';
 import { MapConfigurationService } from 'src/app/services/map-configuration.service';
 import { MapInterfaceService } from 'src/app/services/map-interface.service';
 import { MapServiceWorkerService } from 'src/app/services/map-service-worker.service';
@@ -67,6 +68,8 @@ export abstract class AbstractMapComponent implements OnInit, OnDestroy {
   private readonly toolsPanelSplitter = inject(ToolsPanelSplitterService);
   private readonly baseLayerGuard = inject(SitnaBaseLayerGuard);
   private readonly moreInfoAdvancedService = inject(MoreInfoAdvancedService);
+  private readonly languageService = inject(LanguageService);
+  private embeddedLang: string | undefined;
   applicationId!: number;
   territoryId!: number;
   locale: string | undefined;
@@ -118,6 +121,7 @@ export abstract class AbstractMapComponent implements OnInit, OnDestroy {
           );
           if (this.isInEmbedded) {
             this.locale = this.parseLang(params['lang']);
+            this.useEmbeddedLanguage(params['lang']);
           }
           this.clearMap();
         }),
@@ -126,7 +130,8 @@ export abstract class AbstractMapComponent implements OnInit, OnDestroy {
           return this.commonService
             .fetchMapConfiguration(
               Number(params['applicationId']),
-              Number(params['territoryId'])
+              Number(params['territoryId']),
+              this.embeddedLang
             )
             .pipe(
               tap((appCfg) => {
@@ -456,6 +461,20 @@ export abstract class AbstractMapComponent implements OnInit, OnDestroy {
 
     this.removeSitnaDivs();
     this.removeEmptyDivs();
+  }
+
+  /**
+   * The embedded map shows the address language without saving it: a page that
+   * frames the map must not change the language the viewer remembers.
+   */
+  private useEmbeddedLanguage(lang: string): void {
+    const known = this.languageService
+      .getAvailableLanguages()
+      .some((language) => language.shortname === lang);
+    this.embeddedLang = known ? lang : undefined;
+    if (known && lang !== this.translate.getCurrentLang()) {
+      this.translate.use(lang);
+    }
   }
 
   parseLang(lang: string): string {

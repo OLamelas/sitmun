@@ -1,4 +1,4 @@
-import { expect, type Page, type Response } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 
 export async function waitForMiaRender(page: Page): Promise<Response> {
   return page.waitForResponse(
@@ -16,11 +16,22 @@ export async function waitForMiaExport(page: Page): Promise<Response> {
   );
 }
 
-export async function exportMiaOverlayPdf(page: Page): Promise<Response> {
-  await expect(page.locator('.sitmun-mia-download-bar')).toBeVisible({ timeout: 15_000 });
+/**
+ * Backend wraps each rendered Plantilla in `data-mia-export-template` with its task id. Every
+ * MIA parent on the layer renders, hidden tabs included, so the page can hold several bars.
+ */
+export function miaTemplateDownloadBar(page: Page, templateTaskId: number): Locator {
+  return page
+    .locator(`[data-mia-export-template][data-mia-template-task-id="${templateTaskId}"]`)
+    .locator('.sitmun-mia-download-bar');
+}
+
+export async function exportMiaOverlayPdf(page: Page, templateTaskId: number): Promise<Response> {
+  const bar = miaTemplateDownloadBar(page, templateTaskId);
+  await expect(bar).toBeVisible({ timeout: 15_000 });
   const exportResponse = waitForMiaExport(page);
-  await page.locator('.sitmun-mia-download-toggle').click();
-  await page.locator('.sitmun-mia-download-options .sitmun-mia-download-btn').first().click();
+  await bar.locator('.sitmun-mia-download-toggle').click();
+  await bar.locator('.sitmun-mia-download-options .sitmun-mia-download-btn').first().click();
   return exportResponse;
 }
 

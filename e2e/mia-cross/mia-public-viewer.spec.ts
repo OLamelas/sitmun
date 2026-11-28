@@ -174,7 +174,7 @@ test.describe('Public-user MIA render', () => {
         expect((await render).status()).toBe(200);
 
         await expectOverlayContains(viewer, { miaName: mia.name, text: bodyText });
-        const exportResponse = await exportMiaOverlayPdf(viewer);
+        const exportResponse = await exportMiaOverlayPdf(viewer, plantilla.id);
         expect(exportResponse.status(), await exportResponse.text()).toBe(200);
         expect(exportResponse.headers()['content-type'] ?? '').toMatch(/application\/pdf/i);
         expect(exportResponse.request().postData() ?? '').toContain('<output>pdf</output>');

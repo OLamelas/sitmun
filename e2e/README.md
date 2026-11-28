@@ -89,7 +89,7 @@ Starts admin, viewer, proxy, and the WMS stub on one H2. Specs under `e2e/mia-cr
 
 | Spec | Covers |
 |---|---|
-| `mia-template-viewer.spec.ts` | Plantilla HTML and Catalan literals reach the overlay; type-17 PDF export; `language.default` change |
+| `mia-template-viewer.spec.ts` | Plantilla HTML and Catalan literals reach the overlay; type-17 PDF export from its own bar while a second MIA adds another; `language.default` change |
 | `mia-mapping.spec.ts` | A feature attribute mapped to a Plantilla `$param` |
 | `mia-nested-viewer.spec.ts` | Nested Plantilla A→B in the overlay |
 | `mia-public-viewer.spec.ts` | Public-user render and PDF export |

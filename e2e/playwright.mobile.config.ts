@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import path from 'node:path';
+import { urls } from './ports.mjs';
 
 const repoRoot = path.resolve(__dirname, '..');
 
@@ -18,7 +19,7 @@ export default defineConfig({
     ? [['line'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]]
     : [['list'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]],
   use: {
-    baseURL: 'http://localhost:18081',
+    baseURL: urls.gateway,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -27,7 +28,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:backend:mobile',
       cwd: repoRoot,
-      url: 'http://localhost:18080/api/dashboard/health',
+      url: `${urls.backend}/api/dashboard/health`,
       timeout: 180_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -35,7 +36,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:mbtiles',
       cwd: repoRoot,
-      url: 'http://127.0.0.1:18084/actuator/health',
+      url: `${urls.mbtiles}/actuator/health`,
       timeout: 180_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -43,7 +44,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:proxy:mobile',
       cwd: repoRoot,
-      url: 'http://localhost:18082/actuator/health',
+      url: `${urls.proxy}/actuator/health`,
       timeout: 120_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -51,7 +52,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:wmts-stub',
       cwd: repoRoot,
-      url: 'http://127.0.0.1:18094/health',
+      url: `${urls.wmtsStub}/health`,
       timeout: 30_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
@@ -59,7 +60,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:mobile:gateway',
       cwd: repoRoot,
-      url: 'http://127.0.0.1:18081/health',
+      url: `${urls.gateway}/health`,
       timeout: 30_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },

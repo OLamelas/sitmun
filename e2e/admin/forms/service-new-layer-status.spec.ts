@@ -1,9 +1,10 @@
 import { test, expect } from '../fixtures';
 import { control, dismissBlockingOverlays, gotoCreateForm, waitForFormReady } from '../helpers/form';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { urls } from '../../ports.mjs';
 
 // Served by e2e/scripts/e2e-wms-stub.mjs; the backend fetches the capabilities.
-const STUB = 'http://127.0.0.1:18093';
+const STUB = urls.wmsStub;
 
 async function selectServiceType(page: Page, type: 'WMS' | 'WFS'): Promise<void> {
   const typeSelect = control(page, 'type');
@@ -217,7 +218,7 @@ test.describe('Saved service layers', () => {
         queryableFeatureEnabled: false,
         useAllStyles: false,
         blocked: false,
-        service: `http://localhost:18080/api/services/${serviceId}`,
+        service: `http://localhost/api/services/${serviceId}`,
       },
     });
     expect(layer.ok(), await layer.text()).toBeTruthy();

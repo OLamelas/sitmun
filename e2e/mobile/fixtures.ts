@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { urls } from '../ports.mjs';
 
 export const MOBILE_FIXTURE_FILE = path.join(process.cwd(), 'e2e', '.auth', 'mobile.json');
 export const EDITION_APP_ID = 10001;
@@ -7,11 +8,11 @@ export const EDITION_ROLE_ID = 10001;
 export const TOURISTIC_APP_ID = 10006;
 export const WMTS_SERVICE_ID = 10001;
 export const WMTS_LAYER_ID = 10001;
-export const WMTS_UPSTREAM_URL = 'http://127.0.0.1:18094/wmts';
+export const WMTS_UPSTREAM_URL = `${urls.wmtsStub}/wmts`;
 
-export const BACKEND = 'http://localhost:18081/backend';
-export const MIDDLEWARE = 'http://localhost:18081/middleware';
-export const GATEWAY = 'http://localhost:18081';
+export const GATEWAY = urls.gateway;
+export const BACKEND = `${GATEWAY}/backend`;
+export const MIDDLEWARE = `${GATEWAY}/middleware`;
 
 export function uniqueEditionUsername(): string {
   return `e2e-edition-${Date.now()}-${Math.floor(Math.random() * 1000)}`;

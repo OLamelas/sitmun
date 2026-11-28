@@ -4,7 +4,7 @@ Browser E2E against backend-core. The default database is in-memory H2. No Docke
 
 ## Coverage
 
-`pnpm run e2e`, `e2e:viewer`, `e2e:mia-cross`, `e2e:application-contact`, `e2e:first-run`, `e2e:mobile:web`, and `e2e:mobile:android` bind backend port 18080. Run one at a time.
+Every suite binds the ports in [Owned ports](#owned-ports). Run one suite at a time per checkout. Two checkouts can run suites at once when each sets its own `SITMUN_E2E_PORT_OFFSET`.
 
 One row per behavior. The spec holds the assertions; this table says what each suite covers and where. Add a row for a new case rather than lengthening an existing one.
 
@@ -79,7 +79,7 @@ Specs under `e2e/viewer/`. Every project depends on `viewer-setup`.
 | `viewer-parameters` | `parameter-scope.spec.ts` | WMS, GETMAP and INFO parameters reach only their operations | |
 | `viewer-mia` | `mia-render.spec.ts` | More Info Advanced overlay: render, errors, re-render, late responses | [sitmun-viewer-app#162](https://github.com/sitmun/sitmun-viewer-app/pull/162) |
 
-- The WMS stub uses Basic auth, serves an open `/legend` PNG, and answers GetFeatureInfo for `34_TOPO_TX` as JSON. The WMTS stub (`e2e:wmts-stub`) listens on 18094. Production Liquibase is not modified.
+- The WMS stub uses Basic auth, serves an open `/legend` PNG, and answers GetFeatureInfo for `34_TOPO_TX` as JSON. The WMTS stub (`e2e:wmts-stub`) also runs. Production Liquibase is not modified.
 - Capas trash-then-clear is covered in viewer Jest (`layer-catalog-control.handler`), not here.
 - MIA helpers: `e2e/viewer/helpers/mia.ts`.
 
@@ -101,7 +101,7 @@ Starts admin, viewer, proxy, and the WMS stub on one H2. Specs under `e2e/mia-cr
 
 ### First run (`pnpm run e2e:first-run`)
 
-Own H2 database (`SITMUN_E2E_FIRST_RUN=1` clears the admin password). Admin on 4300 and backend on 18080. Do not run it beside another suite.
+Own H2 database (`SITMUN_E2E_FIRST_RUN=1` clears the admin password). Starts admin and backend.
 
 | Spec | Covers |
 |---|---|
@@ -109,7 +109,7 @@ Own H2 database (`SITMUN_E2E_FIRST_RUN=1` clears the admin password). Admin on 4
 
 ### Application contact (`pnpm run e2e:application-contact`)
 
-Starts admin (4300), viewer (4400), and one backend (18080).
+Starts admin, viewer, and one backend.
 
 | Spec | Covers |
 |---|---|
@@ -117,7 +117,7 @@ Starts admin (4300), viewer (4400), and one backend (18080).
 
 ### Mobile web (`pnpm run e2e:mobile:web`)
 
-API-only through the gateway; does not start the Ionic web shells. Starts backend (18080), proxy (18082), MBTiles (18084), WMTS stub (18094), and gateway (18081). Setup makes application `1` an edition app and creates an edition user.
+API-only through the gateway; does not start the Ionic web shells. Starts backend, proxy, MBTiles, WMTS stub, and gateway. Setup makes application `1` an edition app and creates an edition user.
 
 | Spec | Covers | Issues |
 |---|---|---|
@@ -137,7 +137,7 @@ Builds debug APKs from temporary copies of `sitmun-mobile/*` and runs Maestro fl
 | `mobile/android/touristic-public.yaml` | Touristic public profile |
 
 - Before the APK builds, the gateway contracts run: missing bearer, wrong territory, access token as proxy, MBTiles job flow.
-- Uses `adb reverse tcp:18081`. Records source and APK hashes, and Maestro debug output, under `test-results/mobile-android/`.
+- Uses `adb reverse` on the gateway port. Records source and APK hashes, and Maestro debug output, under `test-results/mobile-android/`.
 - Does not run `adb shell am kill-all`: it ANRs `system`/`systemui` and hides the WebView.
 
 ## Prerequisites
@@ -161,18 +161,31 @@ Rerun the suite outside the sandbox. A missing browser executable is environment
 
 ## Owned ports
 
-| Process | Port |
-| ------- | ---- |
-| Admin (`ng serve` E2E) | 4300 |
-| Viewer (`ng serve` E2E) | 4400 |
-| Backend (`bootRun` H2) | 18080 |
-| Mobile gateway (`/backend`, `/middleware`) | 18081 |
-| Proxy middleware | 18082 |
-| Secured WMS stub | 18093 |
-| WMTS stub (mobile) | 18094 |
-| MBTiles (internal; not on gateway) | 18084 |
+[`e2e/ports.mjs`](ports.mjs) holds every port. Configs, specs, `e2e/scripts/`, the admin and viewer `proxy.conf.e2e.mjs`, and `sitmun-viewer/scripts/serve-e2e.mjs` import it. The Menorca fixture gets the WMS stub URL as the Liquibase property `e2eWmsStubUrl`.
 
-The suite starts its own processes and fails if a listed port is already occupied. Viewer, mia-cross, and both mobile suites also bind proxy port 18082. Admin, viewer, and mia-cross also bind the WMS stub port 18093.
+`SITMUN_E2E_PORT_OFFSET` shifts every port. It must be a multiple of 10 from 0 to 90; anything else fails at config load. Unset means 0. The ports stay inside 29200–29299, which has no IANA TCP assignment and sits below the Linux ephemeral range.
+
+| Process | Port (offset 0) |
+| ------- | ---- |
+| Backend (`bootRun` H2) | 29200 |
+| Mobile gateway (`/backend`, `/middleware`) | 29201 |
+| Proxy middleware | 29202 |
+| MBTiles (internal; not on gateway) | 29203 |
+| Secured WMS stub | 29204 |
+| WMTS stub | 29205 |
+| Admin (`ng serve` E2E) | 29206 |
+| Viewer (static `serve-e2e`) | 29207 |
+
+The suite starts its own processes and fails if a port is already in use (`reuseExistingServer: false`). Run a second suite from another checkout with its own offset:
+
+```bash
+# checkout A
+pnpm run e2e:viewer
+# checkout B, at the same time
+SITMUN_E2E_PORT_OFFSET=10 pnpm run e2e
+```
+
+The offset prevents port clashes, not memory pressure. On a 16 GB machine, two suites at once is the limit: a third pushed swap to 16 of 17 GB and failed UI waits. `SITMUN_E2E_SKIP_BUILD=1` reuses `sitmun-viewer/dist` instead of building it again, which removes the largest memory spike. Use it only when that build matches the viewer source.
 
 ## Commands
 

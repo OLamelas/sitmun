@@ -1,12 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { APP_ID, isBackendRequest, readViewerCredentials, TERRITORY_ID } from './fixtures';
+import { urls } from '../ports.mjs';
 
 /**
  * Overview map with a WMTS background (#388). WMTS GetTile takes one layer identifier and a
  * mandatory TileMatrixSet and Format (OGC 07-057r7, Table 22). The profile is rewritten so the
  * first background is a layer of the local WMTS stub and there is no situation-map group.
  */
-const WMTS_STUB = 'http://127.0.0.1:18094/wmts';
+const WMTS_STUB = `${urls.wmtsStub}/wmts`;
 const WMTS_SERVICE_ID = 'service/e2e-wmts';
 const WMTS_LAYER_ID = 'layer/e2e-wmts';
 const WMTS_GROUP_ID = 'group/e2e-wmts';

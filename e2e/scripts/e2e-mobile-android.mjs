@@ -18,6 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ports, urls } from '../ports.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const stackRoot = resolve(__dirname, '../..');
@@ -31,9 +32,9 @@ const EDITION_ROLE_ID = 10001;
 const TOURISTIC_APP_ID = 10006;
 const WMTS_SERVICE_ID = 10001;
 const WMTS_LAYER_ID = 10001;
-const WMTS_UPSTREAM_URL = 'http://127.0.0.1:18094/wmts';
+const WMTS_UPSTREAM_URL = `${urls.wmtsStub}/wmts`;
 const PROXY_KEY = 'test-only-insecure-middleware-secret';
-const GATEWAY = 'http://127.0.0.1:18081';
+const GATEWAY = urls.gateway;
 const MIDDLEWARE = `${GATEWAY}/middleware`;
 
 function failEarly(message) {
@@ -597,14 +598,14 @@ async function main() {
       throw new Error('No adb device/emulator in "device" state. Start an API 34 emulator first.');
     }
 
-    run('adb', ['reverse', 'tcp:18081', 'tcp:18081']);
+    run('adb', ['reverse', `tcp:${ports.gateway}`, `tcp:${ports.gateway}`]);
 
     const webServers = [
-      ['e2e:backend:mobile', 'http://localhost:18080/api/dashboard/health'],
-      ['e2e:mbtiles', 'http://127.0.0.1:18084/actuator/health'],
-      ['e2e:proxy:mobile', 'http://localhost:18082/actuator/health'],
-      ['e2e:wmts-stub', 'http://127.0.0.1:18094/health'],
-      ['e2e:mobile:gateway', 'http://127.0.0.1:18081/health'],
+      ['e2e:backend:mobile', `${urls.backend}/api/dashboard/health`],
+      ['e2e:mbtiles', `${urls.mbtiles}/actuator/health`],
+      ['e2e:proxy:mobile', `${urls.proxy}/actuator/health`],
+      ['e2e:wmts-stub', `${urls.wmtsStub}/health`],
+      ['e2e:mobile:gateway', `${urls.gateway}/health`],
     ];
 
     const gradleOpts = [process.env.GRADLE_OPTS, '-Dorg.gradle.daemon=false']

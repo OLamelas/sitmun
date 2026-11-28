@@ -1876,7 +1876,7 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
     `create WFS service failed: ${createdService.status()} ${await createdService.text()}`,
   ).toBeTruthy();
   const serviceId = idFrom(createdService.headers().location ?? '', 'services');
-  const service = `http://localhost:18080/api/services/${serviceId}`;
+  const service = `http://localhost/api/services/${serviceId}`;
 
   const createdLayer = await admin.post('/backend/api/cartographies', {
     headers: ADMIN_JSON,
@@ -1895,7 +1895,7 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
     `create WFS cartography failed: ${createdLayer.status()} ${await createdLayer.text()}`,
   ).toBeTruthy();
   const cartographyId = idFrom(createdLayer.headers().location ?? '', 'cartographies');
-  const cartography = `http://localhost:18080/api/cartographies/${cartographyId}`;
+  const cartography = `http://localhost/api/cartographies/${cartographyId}`;
 
   const permissions = await admin.get('/backend/api/cartographies/10004/permissions', {
     headers: { 'X-SITMUN-Client': 'admin' },
@@ -1915,7 +1915,7 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
     headers: ADMIN_JSON,
     data: {
       cartography,
-      territory: `http://localhost:18080/api/territories/${TERRITORY_ID}`,
+      territory: `http://localhost/api/territories/${TERRITORY_ID}`,
     },
   });
   expect(
@@ -1953,7 +1953,7 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
         element: parameterId,
         column: 'CartographyParameter.value',
         translation: field.translated,
-        language: `http://localhost:18080/api/languages/${uiLanguage.id}`,
+        language: `http://localhost/api/languages/${uiLanguage.id}`,
       },
     });
     expect(
@@ -1975,8 +1975,8 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
     headers: ADMIN_JSON,
     data: {
       name: WFS_LEAF_TITLE,
-      tree: `http://localhost:18080/api/trees/${treeId}`,
-      parent: `http://localhost:18080/api/tree-nodes/${CHECKBOX_LOAD_FOLDER_TREE_NODE_DB_ID}`,
+      tree: `http://localhost/api/trees/${treeId}`,
+      parent: `http://localhost/api/tree-nodes/${CHECKBOX_LOAD_FOLDER_TREE_NODE_DB_ID}`,
       cartography,
       queryableActive: true,
       visible: true,

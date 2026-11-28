@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachChildLifecycle, fail, isWindows, spawnDetached } from './e2e-process.mjs';
+import { ports } from '../ports.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const stackRoot = resolve(__dirname, '../..');
@@ -14,7 +15,7 @@ if (!existsSync(mbtilesRoot) || !existsSync(gradlew)) {
   fail(prefix, `MBTiles module or Gradle wrapper missing at ${mbtilesRoot}`);
 }
 
-const child = spawnDetached(gradlew, [':sitmun-mbtiles:bootRun', '--no-daemon', '--args=--server.port=18084'], {
+const child = spawnDetached(gradlew, [':sitmun-mbtiles:bootRun', '--no-daemon', `--args=--server.port=${ports.mbtiles}`], {
   cwd: stackRoot,
   env: { ...process.env },
 });

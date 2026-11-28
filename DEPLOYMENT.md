@@ -105,7 +105,7 @@ Compose service `example`, host port `9005`, image `postgres:16-alpine`. Opt in 
 
 ### MBTiles
 
-Opt in with `,mbtiles`. The service is only on the Compose network. Nginx returns 404 for `/mbtiles`. Admin, viewer, and WMS/WFS proxy traffic do not need it. Root Playwright starts MBTiles with `pnpm run e2e:mbtiles` on port 18084, not this Compose service.
+Opt in with `,mbtiles`. The service is only on the Compose network. Nginx returns 404 for `/mbtiles`. Admin, viewer, and WMS/WFS proxy traffic do not need it. Root Playwright starts MBTiles with `pnpm run e2e:mbtiles` on port 29203 plus `SITMUN_E2E_PORT_OFFSET`, not this Compose service.
 
 ## Backup
 

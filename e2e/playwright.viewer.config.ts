@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import path from 'node:path';
+import { urls } from './ports.mjs';
 
 const repoRoot = path.resolve(__dirname, '..');
 
@@ -18,7 +19,7 @@ export default defineConfig({
     ? [['line'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]]
     : [['list'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]],
   use: {
-    baseURL: 'http://localhost:4400',
+    baseURL: urls.viewer,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: process.env.SITMUN_E2E_VIDEO === '1' ? 'on' : 'retain-on-failure',
@@ -29,7 +30,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:backend',
       cwd: repoRoot,
-      url: 'http://localhost:18080/api/dashboard/health',
+      url: `${urls.backend}/api/dashboard/health`,
       timeout: 180_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -37,7 +38,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:wms-stub',
       cwd: repoRoot,
-      url: 'http://127.0.0.1:18093/health',
+      url: `${urls.wmsStub}/health`,
       timeout: 30_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
@@ -45,7 +46,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:wmts-stub',
       cwd: repoRoot,
-      url: 'http://127.0.0.1:18094/health',
+      url: `${urls.wmtsStub}/health`,
       timeout: 30_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
@@ -54,7 +55,7 @@ export default defineConfig({
       // e2e-proxy waits for backend health before bootRun (parallel webServers).
       command: 'pnpm run e2e:proxy',
       cwd: repoRoot,
-      url: 'http://localhost:18082/actuator/health',
+      url: `${urls.proxy}/actuator/health`,
       timeout: 300_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -62,7 +63,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:viewer:app',
       cwd: repoRoot,
-      url: 'http://localhost:4400',
+      url: urls.viewer,
       timeout: 420_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },

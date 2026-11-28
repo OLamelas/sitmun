@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
  * Static e2e host for dist/viewer-app with the same /backend and /middleware
- * proxies as proxy.conf.e2e.json. Avoids webpack-dev-server under Playwright load.
+ * proxies as proxy.conf.e2e.mjs. Avoids webpack-dev-server under Playwright load.
  */
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ports, urls } from '../../e2e/ports.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appRoot = resolve(__dirname, '..');
@@ -37,7 +38,7 @@ function parsePort(argv) {
   if (eq) {
     return Number(eq.slice('--port='.length));
   }
-  return Number(process.env.PORT || 4400);
+  return Number(process.env.PORT || ports.viewer);
 }
 
 function proxyDefs(port) {
@@ -45,7 +46,7 @@ function proxyDefs(port) {
   return [
     {
       prefix: '/backend',
-      target: 'http://localhost:18080',
+      target: urls.backend,
       headers: {
         'X-Forwarded-Host': forwardedHost,
         'X-Forwarded-Proto': 'http',
@@ -54,7 +55,7 @@ function proxyDefs(port) {
     },
     {
       prefix: '/middleware',
-      target: 'http://localhost:18082',
+      target: urls.proxy,
       headers: {
         'X-Forwarded-Host': forwardedHost,
         'X-Forwarded-Proto': 'http',

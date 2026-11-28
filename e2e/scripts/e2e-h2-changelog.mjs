@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { urls } from '../ports.mjs';
 
 /**
  * H2 end-to-end changelog. Liquibase resolves includes from the changelog file
@@ -24,6 +25,9 @@ export function writeH2Changelog(stackRoot, options = {}) {
   const wrapper = join(dir, 'db.changelog-e2e.yaml');
   const lines = [
     'databaseChangeLog:',
+    '  - property:',
+    '      name: e2eWmsStubUrl',
+    `      value: ${urls.wmsStub}/wms`,
     '  - include:',
     '      file: changelog-test/db.changelog-master.yaml',
     '      relativeToChangelogFile: true',

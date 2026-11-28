@@ -1,6 +1,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page, Response } from '@playwright/test';
+import { urls } from '../ports.mjs';
 
 export const APP_ID = 10001;
 export const TERRITORY_ID = 10001;
@@ -96,7 +97,7 @@ export const CAPABILITIES_URL = `${PROXY_PATH}?SERVICE=WMS&REQUEST=GetCapabiliti
 
 export const UPSTREAM_USER = 'e2e-wms';
 export const UPSTREAM_PASSWORD = 'e2e-wms-secret';
-export const UPSTREAM_URL = 'http://127.0.0.1:18093/wms';
+export const UPSTREAM_URL = `${urls.wmsStub}/wms`;
 
 export const VIEWER_FIXTURE_FILE = path.join(
   process.cwd(),

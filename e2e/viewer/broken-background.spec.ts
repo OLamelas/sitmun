@@ -1,12 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { APP_ID, isBackendRequest, readViewerCredentials, TERRITORY_ID } from './fixtures';
+import { urls } from '../ports.mjs';
 
 /**
  * One misconfigured WMTS background must not stop the whole map from loading (#380).
  * The profile is rewritten to add a WMTS background from the local stub
  * (e2e/scripts/e2e-wmts-stub.mjs), broken in one of the three ways the issue reports.
  */
-const WMTS_STUB = 'http://127.0.0.1:18094/wmts';
+const WMTS_STUB = `${urls.wmtsStub}/wmts`;
 const BROKEN_TITLE = 'E2E broken WMTS';
 // Seeded backgrounds of APP_ID, plus the entry the viewer appends.
 const WORKING = ['WMTS Bases - ICGC- Topo', 'WMTS Bases - ICGC- Orto', 'No base map'];

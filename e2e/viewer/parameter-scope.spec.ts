@@ -8,6 +8,7 @@ import {
   UPSTREAM_USER,
   readViewerCredentials,
 } from './fixtures';
+import { urls } from '../ports.mjs';
 
 const ADMIN_HEADERS = {
   'X-SITMUN-Client': 'admin',
@@ -17,12 +18,12 @@ const ADMIN_HEADERS = {
 /** Seed cartography on service 3: layers DTE50_MUN,DTE50_PROV. */
 const CARTOGRAPHY_ID = 10004;
 const LAYERS = 'DTE50_MUN,DTE50_PROV';
-const STUB_LAST_QUERY = 'http://127.0.0.1:18093/last-query';
+const STUB_LAST_QUERY = `${urls.wmsStub}/last-query`;
 const PROXY_CARTOGRAPHY = `/middleware/proxy/${APP_ID}/${TERRITORY_ID}/WMS/${SERVICE_ID}/${CARTOGRAPHY_ID}`;
 
 test('WMS rows apply to both operations; INFO and GETMAP stay on theirs', async ({ playwright }) => {
-  const admin = await playwright.request.newContext({ baseURL: 'http://localhost:4400' });
-  const viewer = await playwright.request.newContext({ baseURL: 'http://localhost:4400' });
+  const admin = await playwright.request.newContext({ baseURL: urls.viewer });
+  const viewer = await playwright.request.newContext({ baseURL: urls.viewer });
   try {
     await createScopedParameters(admin);
     const token = await proxyToken(viewer);
@@ -54,8 +55,8 @@ test('WMS rows apply to both operations; INFO and GETMAP stay on theirs', async 
 });
 
 test('WFS protocol reaches upstream and OLPARAM does not', async ({ playwright }) => {
-  const admin = await playwright.request.newContext({ baseURL: 'http://localhost:4400' });
-  const viewer = await playwright.request.newContext({ baseURL: 'http://localhost:4400' });
+  const admin = await playwright.request.newContext({ baseURL: urls.viewer });
+  const viewer = await playwright.request.newContext({ baseURL: urls.viewer });
   try {
     await loginAdmin(admin);
     const cartographyId = await createProxiedCartography(admin, 'WFS', 'E2E_WFS_LAYER');
@@ -94,8 +95,8 @@ test('WFS protocol reaches upstream and OLPARAM does not', async ({ playwright }
 });
 
 test('a WMTS profile row is absent from the upstream request', async ({ playwright }) => {
-  const admin = await playwright.request.newContext({ baseURL: 'http://localhost:4400' });
-  const viewer = await playwright.request.newContext({ baseURL: 'http://localhost:4400' });
+  const admin = await playwright.request.newContext({ baseURL: urls.viewer });
+  const viewer = await playwright.request.newContext({ baseURL: urls.viewer });
   try {
     await loginAdmin(admin);
     const cartographyId = await createProxiedCartography(admin, 'WMTS', 'E2E_WMTS_LAYER');
@@ -142,8 +143,8 @@ async function createScopedParameters(admin: APIRequestContext): Promise<void> {
   });
   expect(login.ok(), `admin login failed: ${login.status()}`).toBeTruthy();
 
-  const service = `http://localhost:18080/api/services/${SERVICE_ID}`;
-  const cartography = `http://localhost:18080/api/cartographies/${CARTOGRAPHY_ID}`;
+  const service = `http://localhost/api/services/${SERVICE_ID}`;
+  const cartography = `http://localhost/api/cartographies/${CARTOGRAPHY_ID}`;
   await postParameter(admin, '/backend/api/service-parameters', {
     name: 'E2E_PROTOCOL',
     value: 'protocol',
@@ -212,7 +213,7 @@ async function createProxiedCartography(
     `create ${type} service failed: ${createdService.status()} ${await createdService.text()}`,
   ).toBeTruthy();
   const serviceId = idFrom(createdService.headers().location ?? '', 'services');
-  const service = `http://localhost:18080/api/services/${serviceId}`;
+  const service = `http://localhost/api/services/${serviceId}`;
 
   const createdLayer = await admin.post('/backend/api/cartographies', {
     headers: ADMIN_HEADERS,
@@ -231,7 +232,7 @@ async function createProxiedCartography(
     `create ${type} cartography failed: ${createdLayer.status()} ${await createdLayer.text()}`,
   ).toBeTruthy();
   const cartographyId = idFrom(createdLayer.headers().location ?? '', 'cartographies');
-  const cartography = `http://localhost:18080/api/cartographies/${cartographyId}`;
+  const cartography = `http://localhost/api/cartographies/${cartographyId}`;
 
   const permissions = await admin.get('/backend/api/cartographies/10004/permissions', {
     headers: { 'X-SITMUN-Client': 'admin' },
@@ -251,7 +252,7 @@ async function createProxiedCartography(
     headers: ADMIN_HEADERS,
     data: {
       cartography,
-      territory: `http://localhost:18080/api/territories/${TERRITORY_ID}`,
+      territory: `http://localhost/api/territories/${TERRITORY_ID}`,
     },
   });
   expect(
@@ -262,7 +263,7 @@ async function createProxiedCartography(
 }
 
 async function serviceUri(admin: APIRequestContext, cartographyId: number): Promise<string> {
-  return `http://localhost:18080/api/services/${await serviceIdOf(admin, cartographyId)}`;
+  return `http://localhost/api/services/${await serviceIdOf(admin, cartographyId)}`;
 }
 
 async function serviceIdOf(admin: APIRequestContext, cartographyId: number): Promise<number> {

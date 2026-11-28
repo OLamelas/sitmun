@@ -19,6 +19,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { urls } from '../ports.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const GFI_XML_PATH = join(__dirname, '../mia-cross/fixtures/gfi-34_TOPO_TX.xml');
@@ -63,17 +64,16 @@ const GFI_JSON = JSON.stringify({
 });
 
 
-const HOST = '127.0.0.1';
-const PORT = 18093;
+const { hostname: HOST, port: PORT } = new URL(urls.wmsStub);
 const USER = 'e2e-wms';
 const PASSWORD = 'e2e-wms-secret';
 const EXPECTED_AUTH = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`;
 
 // OnlineResource must be the stub base URL so proxy middleware can rewrite it to
 // the public proxy path (empty OnlineResource made OL GetMap hit the viewer origin).
-const STUB_WMS_URL = `http://${HOST}:${PORT}/wms`;
-const STUB_LEGEND_URL = `http://${HOST}:${PORT}/legend`;
-const STUB_WFS_URL = `http://${HOST}:${PORT}/wfs`;
+const STUB_WMS_URL = `${urls.wmsStub}/wms`;
+const STUB_LEGEND_URL = `${urls.wmsStub}/legend`;
+const STUB_WFS_URL = `${urls.wmsStub}/wfs`;
 const WFS_TYPE_NAME = 'e2e_wfs_point';
 
 const WFS_CAPABILITIES_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -321,7 +321,7 @@ function rememberQuery(url) {
 }
 
 const server = createServer((req, res) => {
-  const url = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
+  const url = new URL(req.url ?? '/', urls.wmsStub);
   const method = req.method ?? 'GET';
 
   if (method === 'GET' && url.pathname === '/health') {
@@ -586,7 +586,7 @@ server.on('error', (error) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.error(`[e2e-wms-stub] Listening on http://${HOST}:${PORT}`);
+  console.error(`[e2e-wms-stub] Listening on ${urls.wmsStub}`);
 });
 
 const shutdown = () => {

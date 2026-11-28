@@ -23,7 +23,7 @@ pnpm ci --filter ./sitmun-viewer...
 
 - `pnpm run start` — `ng serve` at <http://localhost:4200>. Development configuration, no dev-server proxy. `src/environments/environment.ts` sets `apiUrl` to `http://localhost:9000/backend`.
 - `pnpm exec ng serve --port 4300` — same server, other port.
-- `pnpm run start:e2e` — runs `build:e2e`, then serves `dist/viewer-app` on port 4400 (`PORT` or `--port`). Proxies `/backend` to `http://localhost:18080` and `/middleware` to `http://localhost:18082`. `src/environments/environment.e2e.ts` sets `apiUrl` to `/backend`.
+- `pnpm run start:e2e` — runs `build:e2e`, then serves `dist/viewer-app` on the viewer E2E port (`PORT` or `--port`). Proxies `/backend` and `/middleware` to the backend and proxy ports. All three come from `e2e/ports.mjs`: 29207, 29200 and 29202, plus `SITMUN_E2E_PORT_OFFSET`. `src/environments/environment.e2e.ts` sets `apiUrl` to `/backend`.
 - `pnpm run test`
 - `pnpm run test:watch`
 - `pnpm run test:coverage`

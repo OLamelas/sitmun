@@ -156,7 +156,7 @@
             },
             "e2e": {
               "buildTarget": "viewer-app:build:e2e",
-              "proxyConfig": "proxy.conf.e2e.json"
+              "proxyConfig": "proxy.conf.e2e.mjs"
             }
           },
           "defaultConfiguration": "development"

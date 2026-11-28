@@ -20,6 +20,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
 import { urls } from '../ports.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -210,10 +211,33 @@ const LEGEND_PNG = Buffer.from(
   'base64',
 );
 
-const GETMAP_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64',
-);
+function getMapPng(url) {
+  const size = (name) => {
+    const key = [...url.searchParams.keys()].find((k) => k.toLowerCase() === name);
+    return Math.min(Math.max(Number.parseInt(url.searchParams.get(key) ?? '', 10) || 1, 1), 4096);
+  };
+  const [width, height] = [size('width'), size('height')];
+  const chunk = (type, data) => {
+    const typed = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const out = Buffer.alloc(typed.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    typed.copy(out, 4);
+    out.writeUInt32BE(crc32(typed), typed.length + 4);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 6, 0, 0, 0], 8);
+  const row = Buffer.alloc(1 + width * 4);
+  for (let x = 0; x < width; x++) row.set([255, 0, 0, 127], 1 + x * 4);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat(Array(height).fill(row)))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 function layerXml(name) {
   // Capas #92 E2E: Toponímia out-of-scale when OGC scale > 100000 (zoom out).
@@ -462,7 +486,7 @@ const server = createServer((req, res) => {
         'X-E2E-Upstream': 'secured-wms',
         ...cors,
       });
-      res.end(GETMAP_PNG);
+      res.end(getMapPng(url));
       return;
     }
 

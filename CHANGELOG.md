@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **E2E**: The admin SQL query test specs type into the add-parameter dialog only once its Name field has focus. The dialog moves focus to Name when its open animation ends, so on a slow runner the label typed earlier went into Name and the reserved-name error never showed. The specs also open **Probar** only once the save-first hint is gone and the button is enabled, so a test fails in 10 s with that state instead of timing out at 60 s ([#432](https://github.com/sitmun/sitmun/issues/432)).
 - **E2E**: The overview-through-proxy spec waits for the map and the overview to load before opening the overview, so a slow runner no longer clicks a tab with no handler yet ([#421](https://github.com/sitmun/sitmun/issues/421)).
 - **E2E**: The MIA PDF export specs use the download bar of their own Plantilla. A second MIA on the layer adds a bar in a hidden tab, and the check failed on two bars ([#309](https://github.com/sitmun/sitmun/issues/309)).
+- **E2E**: The secured WMS stub answers GetMap at the requested size, and the overview-through-proxy spec checks that the overview paints. OpenLayers drew the old 1×1 answer about one pixel wide, off the canvas ([#421](https://github.com/sitmun/sitmun/issues/421)).
 
 #### Backend Core
 

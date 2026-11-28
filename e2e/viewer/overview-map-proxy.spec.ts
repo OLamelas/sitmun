@@ -53,6 +53,17 @@ async function waitForOverviewReady(page: Page): Promise<void> {
   );
 }
 
+/** Counts the overview canvas pixels with alpha > 0. */
+async function overviewPaintedPixels(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('.tc-ovmap-panel canvas');
+    const data = canvas?.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data;
+    let painted = 0;
+    for (let i = 3; data && i < data.length; i += 4) if (data[i] > 0) painted++;
+    return painted;
+  });
+}
+
 test.describe('Overview map through the proxy (#421)', () => {
   test('opening the overview sends the proxy token and shows no access warning', async ({
     page,
@@ -86,6 +97,12 @@ test.describe('Overview map through the proxy (#421)', () => {
     await expect(
       page.locator('app-notification').filter({ hasText: /configuration issue/i }),
     ).toHaveCount(0);
+    await expect
+      .poll(() => overviewPaintedPixels(page), {
+        timeout: 15_000,
+        message: 'the overview canvas must paint the GetMap image',
+      })
+      .toBeGreaterThan(0);
   });
 
   test('a click on the overview tab while the map is loading opens the overview (#450)', async ({

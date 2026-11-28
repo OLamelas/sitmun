@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 #### Stack
 
 - **CI**: An upgrade from 1.3.0 runs on PostgreSQL 12, PostgreSQL 16, and Oracle 23ai. It installs the published 1.3.0 backend image, then checks that this tree's backend starts on that database and that every 1.3.0 changeset keeps its checksum.
-- **Database**: [docs/database-changelogs.md](docs/database-changelogs.md) sets one policy for Liquibase changes after 1.3.0 in every tree (shipped, backend tests, and the postgres, oracle, showcase, and development profiles): released files never change, each version's changes go in one `releases/<version>.yaml` per tree, and every changeset in it pins `logicalFilePath: master.xml` with author `sitmun` and a `<version>-<issue>-<topic>` id unique across the trees. `check_changelog_immutability.py` now checks all six trees, and a released master may only gain version includes. `test_changelog_logical_paths.py` reads each version file strictly and fails on anything it cannot read. The unreleased 1.3.1 changesets follow it: `releases/1.3.1-upgrade.yaml`, which runs before the upgrade path, with ids `1.3.1-403-restore-changelog-filenames-postgresql` and `-oracle`. A database that ran the earlier 1.3.1 ids records the new ones as `MARK_RAN`.
+- **Database**: [docs/database-changelogs.md](docs/database-changelogs.md) sets one policy for Liquibase changes after 1.3.0 in all six trees, enforced by `check_changelog_immutability.py` and `test_changelog_logical_paths.py`. A database that ran the earlier 1.3.1 ids of the #403 fix records the new ids as `MARK_RAN`.
 
 ### Changed
 
@@ -23,10 +23,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Stack
 
-- **Images**: The ghcr.io package pages of `front`, `backend`, `proxy`, and `mbtiles` get a description, licence, source, and documentation link ([#383](https://github.com/sitmun/sitmun/issues/383)). The images are multi-arch, and GitHub reads a multi-arch package description from the image index annotations, not from the Dockerfile labels the images already had. `tools/scripts/publish-images.sh` now copies each Dockerfile's `org.opencontainers.image.*` labels onto the index after the push, through `tools/scripts/image-index-annotations.sh`. Each Dockerfile also gains `org.opencontainers.image.documentation`. The 1.3.0 packages change only if their tags are published again.
+- **Images**: The ghcr.io package pages of `front`, `backend`, `proxy`, and `mbtiles` show a description, licence, source, and documentation link ([#383](https://github.com/sitmun/sitmun/issues/383)). The 1.3.0 packages change only if their tags are published again.
 - **Compose**: `compose.yaml` forwards `SITMUN_CLIENT_UNSAFE_ALLOWED_HOSTS` to the backend and the proxy. In 1.3.0 the variable never reached either container, so a value in `.env` had no effect and self-signed upstream servers kept failing the certificate check ([#378](https://github.com/sitmun/sitmun/issues/378)).
 - **Setup**: `setup.sh` and `setup.ps1` add a newline before appending a missing secret when `.env` does not end with one. The first secret was joined to the last line, for example `COMPOSE_PROFILES=postgresSITMUN_USER_SECRET=…`, which broke that line and left the secret unset ([#390](https://github.com/sitmun/sitmun/issues/390)). `tools/tests/test_setup_compose_secrets.sh` checks both scripts; the `setup.ps1` case needs `pwsh`.
 - **Showcase**: The showcase layers show their legends again ([#375](https://github.com/sitmun/sitmun/issues/375)). The showcase seed kept the 1.2.x legend type `CAPABILITIES`, which 1.3.0 renamed `LEGENDURL`, so the viewer drew none. `profiles/showcase/liquibase/releases/1.3.1.yaml` runs the `stm_geoinfo` mapping of the 1.2.9 to 1.3.0 upgrade, once, on a new or kept showcase database. The released seed is unchanged.
+- **Changelogs**: `tools/tests/test_changelog_bullet_length.py`, run by `ci-gate`, fails when an `[Unreleased]` bullet in any `CHANGELOG.md` is longer than 500 characters.
 - **E2E**: The commands in `e2e/README.md` pass `--project=…` straight to Playwright. With `pnpm run e2e -- --project=admin-forms`, pnpm passed the `--` on and Playwright ignored what followed, so the whole suite ran ([#429](https://github.com/sitmun/sitmun/issues/429)).
 - **E2E**: The admin SQL query test specs type into the add-parameter dialog only once its Name field has focus. The dialog moves focus to Name when its open animation ends, so on a slow runner the label typed earlier went into Name and the reserved-name error never showed. The specs also open **Probar** only once the save-first hint is gone and the button is enabled, so a test fails in 10 s with that state instead of timing out at 60 s ([#432](https://github.com/sitmun/sitmun/issues/432)).
 
@@ -64,7 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### MBTiles Service
 
-- **WMTS**: An offline background download no longer fails as a whole when one WMTS service has no tile matrix set named `EPSG:3857` with `TileMatrixLimits`. The service picks each layer's Web Mercator grid by its CRS, computes the tile range when limits are missing, and skips a service with no Web Mercator grid, naming it and the reason in the log. The estimate applies the same rules ([#321](https://github.com/sitmun/sitmun/issues/321)). The IDEIB orthophotos publish only `default028mm` in EPSG:25831, so they are skipped, not downloaded. See `sitmun-addons/sitmun-mbtiles/CHANGELOG.md`.
+- **WMTS**: An offline background download skips a WMTS service with no Web Mercator grid, and names it in the log, instead of failing as a whole ([#321](https://github.com/sitmun/sitmun/issues/321)). See `sitmun-addons/sitmun-mbtiles/CHANGELOG.md`.
 
 ### Removed
 

@@ -48,6 +48,8 @@ jobs:
         run: python3 tools/tests/test_root_only_files.py
       - name: Check version pins
         run: python3 tools/tests/test_version_pins.py
+      - name: Check changelog bullet length
+        run: python3 tools/tests/test_changelog_bullet_length.py
       - name: Select changed components
         id: filter
         env:

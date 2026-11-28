@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file. The format 
 - **Map**: Opening the overview map no longer shows «Some services are unavailable due to a configuration issue» ([#421](https://github.com/sitmun/sitmun/issues/421)).
 - **Map**: A background that cannot be loaded is skipped with a warning that names it (`map.warning.baseLayerSkipped`), and the map and the other backgrounds load ([#380](https://github.com/sitmun/sitmun/issues/380)).
 - **Map**: An application with more than one of Scale, Scale Bar and Scale Selector shows all of them, stacked in the bottom-right corner, without the «Configuration conflict» message ([#374](https://github.com/sitmun/sitmun/issues/374)).
+- **Map**: A map click sends no GetFeatureInfo for a layer whose tree node has Consultable off or whose Capas GFI toggle is off ([#377](https://github.com/sitmun/sitmun/issues/377)).
 
 ## [1.3.0] - 2026-11-12
 

@@ -32,6 +32,30 @@ async function loginAndOpenMap(page: Page): Promise<void> {
   await page.locator('#tc-slot-ovmap').waitFor({ state: 'attached', timeout: 90_000 });
 }
 
+/**
+ * The layout attaches the overview tab's click handler in `map.ready`, then disables the
+ * overview control in its `loaded` callback. A click before both is ignored or undone.
+ */
+async function waitForOverviewReady(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => {
+      type OverviewMap = { isLoaded?: boolean };
+      type SitnaMap = {
+        isReady?: boolean;
+        isLoaded?: boolean;
+        getControlsByClass: (name: string) => OverviewMap[];
+      };
+      const w = window as unknown as { TC?: { Map?: { get: (el: Element) => SitnaMap } } };
+      const el = document.querySelector('.tc-map');
+      const map = el ? w.TC?.Map?.get(el) : undefined;
+      const overview = map?.getControlsByClass('TC.control.OverviewMap')[0];
+      return !!map?.isReady && !!map.isLoaded && !!overview?.isLoaded;
+    },
+    undefined,
+    { timeout: 90_000 },
+  );
+}
+
 test.describe('Overview map through the proxy (#421)', () => {
   test('opening the overview sends the proxy token and shows no access warning', async ({
     page,
@@ -46,11 +70,11 @@ test.describe('Overview map through the proxy (#421)', () => {
     });
 
     await loginAndOpenMap(page);
+    await waitForOverviewReady(page);
     const panel = page.locator('.tc-ovmap-panel');
-    if ((await panel.getAttribute('class'))?.includes('tc-collapsed-right')) {
-      await panel.locator('> h1').click();
-      await expect(panel).not.toHaveClass(/tc-collapsed-right/);
-    }
+    await expect(panel).toHaveClass(/tc-collapsed-right/);
+    await panel.locator('> h1').click();
+    await expect(panel).not.toHaveClass(/tc-collapsed-right/);
     await expect
       .poll(() => proxied.filter((status) => status === 200).length, {
         timeout: 30_000,

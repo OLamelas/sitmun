@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Changelogs**: `tools/tests/test_changelog_bullet_length.py`, run by `ci-gate`, fails when an `[Unreleased]` bullet in any `CHANGELOG.md` is longer than 500 characters.
 - **E2E**: The commands in `e2e/README.md` pass `--project=…` straight to Playwright. With `pnpm run e2e -- --project=admin-forms`, pnpm passed the `--` on and Playwright ignored what followed, so the whole suite ran ([#429](https://github.com/sitmun/sitmun/issues/429)).
 - **E2E**: The admin SQL query test specs type into the add-parameter dialog only once its Name field has focus. The dialog moves focus to Name when its open animation ends, so on a slow runner the label typed earlier went into Name and the reserved-name error never showed. The specs also open **Probar** only once the save-first hint is gone and the button is enabled, so a test fails in 10 s with that state instead of timing out at 60 s ([#432](https://github.com/sitmun/sitmun/issues/432)).
+- **E2E**: The overview-through-proxy spec waits for the map and the overview to load before opening the overview, so a slow runner no longer clicks a tab with no handler yet ([#421](https://github.com/sitmun/sitmun/issues/421)).
 
 #### Backend Core
 

@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file. The format 
 - **Map**: An application with more than one of Scale, Scale Bar and Scale Selector shows all of them, stacked in the bottom-right corner, without the «Configuration conflict» message ([#374](https://github.com/sitmun/sitmun/issues/374)).
 - **Map**: A map click sends no GetFeatureInfo for a layer whose tree node has Consultable off or whose Capas GFI toggle is off ([#377](https://github.com/sitmun/sitmun/issues/377)).
 - **Map**: A Loaded Layers row keeps its › / ‹ chevron after it is expanded or collapsed ([#172](https://github.com/sitmun/sitmun/issues/172)).
+- **Map**: A share link saved in 3D reopens in 3D at the same camera; one saved in the flat view stays flat ([#175](https://github.com/sitmun/sitmun/issues/175)).
 
 ## [1.3.0] - 2026-11-12
 

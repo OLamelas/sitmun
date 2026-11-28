@@ -61,6 +61,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Map**: An application with the scale and the scale bar (or the scale selector) shows them stacked instead of on top of each other, and no longer warns «Configuration conflict» ([#374](https://github.com/sitmun/sitmun/issues/374)). See `sitmun-viewer/CHANGELOG.md`.
 - **Map**: Consultable off and the Capas GFI toggle stop map-click GetFeatureInfo again ([#377](https://github.com/sitmun/sitmun/issues/377)). See `sitmun-viewer/CHANGELOG.md`.
 - **Map**: Loaded Layers rows keep their chevron ([#172](https://github.com/sitmun/sitmun/issues/172)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: Share links restore the 3D camera ([#175](https://github.com/sitmun/sitmun/issues/175)). See `sitmun-viewer/CHANGELOG.md`.
 
 #### Mobile Editor
 

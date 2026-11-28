@@ -64,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Map**: Consultable off and the Capas GFI toggle stop map-click GetFeatureInfo again ([#377](https://github.com/sitmun/sitmun/issues/377)). See `sitmun-viewer/CHANGELOG.md`.
 - **Map**: Loaded Layers rows keep their chevron ([#172](https://github.com/sitmun/sitmun/issues/172)). See `sitmun-viewer/CHANGELOG.md`.
 - **Map**: Share links restore the 3D camera ([#175](https://github.com/sitmun/sitmun/issues/175)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: A click on the overview tab while the map loads opens the overview ([#450](https://github.com/sitmun/sitmun/issues/450)). See `sitmun-viewer/CHANGELOG.md`.
 
 #### Mobile Editor
 

@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file. The format 
 - **Map**: A map click sends no GetFeatureInfo for a layer whose tree node has Consultable off or whose Capas GFI toggle is off ([#377](https://github.com/sitmun/sitmun/issues/377)).
 - **Map**: A Loaded Layers row keeps its › / ‹ chevron after it is expanded or collapsed ([#172](https://github.com/sitmun/sitmun/issues/172)).
 - **Map**: A share link saved in 3D reopens in 3D at the same camera; one saved in the flat view stays flat ([#175](https://github.com/sitmun/sitmun/issues/175)).
+- **Map**: A click on the overview tab while the map is still loading opens the overview once the map is ready, instead of being lost ([#450](https://github.com/sitmun/sitmun/issues/450)).
 
 ## [1.3.0] - 2026-11-12
 

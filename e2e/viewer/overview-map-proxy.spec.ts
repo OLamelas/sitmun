@@ -32,10 +32,7 @@ async function loginAndOpenMap(page: Page): Promise<void> {
   await page.locator('#tc-slot-ovmap').waitFor({ state: 'attached', timeout: 90_000 });
 }
 
-/**
- * The layout attaches the overview tab's click handler in `map.ready`, then disables the
- * overview control in its `loaded` callback. A click before both is ignored or undone.
- */
+/** Resolves once the map is ready and loaded and the overview control has loaded. */
 async function waitForOverviewReady(page: Page): Promise<void> {
   await page.waitForFunction(
     () => {
@@ -89,5 +86,81 @@ test.describe('Overview map through the proxy (#421)', () => {
     await expect(
       page.locator('app-notification').filter({ hasText: /configuration issue/i }),
     ).toHaveCount(0);
+  });
+
+  test('a click on the overview tab while the map is loading opens the overview (#450)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const proxied: number[] = [];
+    page.on('response', (response) => {
+      const url = new URL(response.url());
+      if (url.pathname === PROXY_PATH && /GetMap/i.test(url.search)) {
+        proxied.push(response.status());
+      }
+    });
+
+    // map.ready waits for every startup layer's GetCapabilities. context.route also sees the
+    // requests the viewer service worker sends to the proxy (Chromium).
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const held: string[] = [];
+    await page.context().route(
+      (url) => /request=GetCapabilities/i.test(url.search),
+      async (route) => {
+        held.push(route.request().url());
+        await gate;
+        await route.continue().catch(() => undefined);
+      },
+    );
+
+    try {
+      await loginAndOpenMap(page);
+      await expect
+        .poll(() => held.length, {
+          timeout: 30_000,
+          message: 'inconclusive: no GetCapabilities request was held',
+        })
+        .toBeGreaterThan(0);
+
+      const panel = page.locator('.tc-ovmap-panel');
+      await panel.locator('> h1').click();
+      const readyAfterClick = await page.evaluate(() => {
+        type SitnaMap = { isReady?: boolean };
+        const w = window as unknown as { TC?: { Map?: { get: (el: Element) => SitnaMap } } };
+        const el = document.querySelector('.tc-map');
+        return !!(el && w.TC?.Map?.get(el)?.isReady);
+      });
+      expect(
+        readyAfterClick,
+        `inconclusive: the map was ready at click time; held ${held.join(', ')}`,
+      ).toBe(false);
+    } finally {
+      release();
+    }
+
+    await waitForOverviewReady(page);
+    const panel = page.locator('.tc-ovmap-panel');
+    await expect(panel).not.toHaveClass(/tc-collapsed-right/);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            type OverviewMap = { isDisabled?: boolean };
+            type SitnaMap = { getControlsByClass: (name: string) => OverviewMap[] };
+            const w = window as unknown as { TC?: { Map?: { get: (el: Element) => SitnaMap } } };
+            const el = document.querySelector('.tc-map');
+            const overview = el && w.TC?.Map?.get(el)?.getControlsByClass('TC.control.OverviewMap')[0];
+            return overview ? !overview.isDisabled : false;
+          }),
+        { message: 'the opened overview must stay enabled after it loads' },
+      )
+      .toBe(true);
+    await expect
+      .poll(() => proxied.filter((status) => status === 200).length, {
+        timeout: 30_000,
+        message: 'the opened overview must load a GetMap through the proxy',
+      })
+      .toBeGreaterThan(0);
   });
 });

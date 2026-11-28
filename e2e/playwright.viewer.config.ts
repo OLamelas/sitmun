@@ -136,7 +136,7 @@ export default defineConfig({
     },
     {
       name: 'viewer-mia',
-      testMatch: /mia-render\.spec\.ts/,
+      testMatch: /mia-(?:render|sql-coordinates)\.spec\.ts/,
       dependencies: ['viewer-setup'],
       use: { ...devices['Desktop Chrome'] },
     },

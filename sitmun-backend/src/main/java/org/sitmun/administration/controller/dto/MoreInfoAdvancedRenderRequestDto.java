@@ -15,4 +15,8 @@ public class MoreInfoAdvancedRenderRequestDto {
 
   @Size(min = 4, max = 4)
   private List<Double> featureBbox;
+
+  /** Identify click in the map CRS, exposed to child mappings as {@code clickX}/{@code clickY}. */
+  @Size(min = 2, max = 2)
+  private List<Double> clickCoordinates;
 }

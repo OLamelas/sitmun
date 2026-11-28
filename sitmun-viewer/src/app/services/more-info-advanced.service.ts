@@ -65,6 +65,8 @@ interface MiaRenderResponse {
 
 export interface MiaViewerContext {
   featureBbox?: number[] | null;
+  /** Map coordinates of the identify click, in the map CRS. */
+  clickCoordinates?: number[] | null;
   applicationId: number;
   territoryId: number;
 }
@@ -226,6 +228,9 @@ export class MoreInfoAdvancedService {
     };
     if (this.isValidBbox(viewerContext?.featureBbox)) {
       body['featureBbox'] = viewerContext.featureBbox;
+    }
+    if (this.isValidPoint(viewerContext?.clickCoordinates)) {
+      body['clickCoordinates'] = viewerContext.clickCoordinates;
     }
     const lang = this.languageService.getCurrentLanguage()?.trim();
     const options = lang ? { params: { lang } } : {};
@@ -543,6 +548,12 @@ export class MoreInfoAdvancedService {
       return Number.isFinite(parsed) ? parsed : null;
     }
     return null;
+  }
+
+  private isValidPoint(point: number[] | null | undefined): point is number[] {
+    return Array.isArray(point)
+      && point.length === 2
+      && point.every((value) => typeof value === 'number' && Number.isFinite(value));
   }
 
   private isValidBbox(bbox: number[] | null | undefined): bbox is number[] {

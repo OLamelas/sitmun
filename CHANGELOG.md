@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 #### Stack
 
 - **CI**: An upgrade from 1.3.0 runs on PostgreSQL 12, PostgreSQL 16, and Oracle 23ai. It installs the published 1.3.0 backend image, then checks that this tree's backend starts on that database and that every 1.3.0 changeset keeps its checksum.
+- **MIA**: A More Info Advanced child task can map `clickX` and `clickY`, the map coordinates of the identify click. `e2e/viewer/mia-sql-coordinates.spec.ts` binds them in a SQL child ([#359](https://github.com/sitmun/sitmun/issues/359)).
 - **Database**: [docs/database-changelogs.md](docs/database-changelogs.md) sets one policy for Liquibase changes after 1.3.0 in all six trees, enforced by `check_changelog_immutability.py` and `test_changelog_logical_paths.py`. A database that ran the earlier 1.3.1 ids of the #403 fix records the new ids as `MARK_RAN`.
 - **E2E**: The root Playwright suites bind ports 29200–29207 instead of 4300, 4400 and 18080–18094. `SITMUN_E2E_PORT_OFFSET` (a multiple of 10, up to 90) shifts them, so two checkouts can run suites at the same time. See `e2e/README.md` § Owned ports.
 

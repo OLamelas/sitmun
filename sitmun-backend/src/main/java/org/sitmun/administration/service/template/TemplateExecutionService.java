@@ -378,6 +378,11 @@ public class TemplateExecutionService {
         viewerParameters.put("featureBboxMaxY", bbox.get(3));
       }
     }
+    List<Double> click = requestDto.getClickCoordinates();
+    if (click != null && click.size() == 2 && click.get(0) != null && click.get(1) != null) {
+      viewerParameters.put("clickX", click.get(0));
+      viewerParameters.put("clickY", click.get(1));
+    }
     return viewerParameters;
   }
 

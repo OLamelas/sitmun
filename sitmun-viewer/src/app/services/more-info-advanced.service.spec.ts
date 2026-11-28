@@ -305,6 +305,28 @@ describe('MoreInfoAdvancedService', () => {
     expect(emitted).toEqual([{ taskId: 16, title: 'One', html: '<p>ok</p>' }]);
   });
 
+  it('sends the identify click coordinates', () => {
+    service.setMapContext(7, 11);
+    service.renderMiaTasks([
+      { id: 'task/16', name: 'One', cartographyId: '12', visualizationMode: 'tabs', includedTasks: [] }
+    ], {}, { clickCoordinates: [422500.5, 4608500.25], applicationId: 7, territoryId: 11 }).subscribe();
+
+    const req = httpMock.expectOne((request) => request.url.endsWith('/api/tasks/template/more-info-advanced/render'));
+    expect(req.request.body.clickCoordinates).toEqual([422500.5, 4608500.25]);
+    req.flush({ tasks: [] });
+  });
+
+  it.each([[[1]], [[1, 2, 3]], [[1, Number.NaN]]])('omits invalid clickCoordinates %j', (clickCoordinates) => {
+    service.setMapContext(7, 11);
+    service.renderMiaTasks([
+      { id: 'task/16', name: 'One', cartographyId: '12', visualizationMode: 'tabs', includedTasks: [] }
+    ], {}, { clickCoordinates, applicationId: 7, territoryId: 11 }).subscribe();
+
+    const req = httpMock.expectOne((request) => request.url.endsWith('/api/tasks/template/more-info-advanced/render'));
+    expect(req.request.body).not.toHaveProperty('clickCoordinates');
+    req.flush({ tasks: [] });
+  });
+
   it('associates render request errors with every requested MIA task', () => {
     let emitted: any;
 

@@ -765,6 +765,9 @@ export class MoreInfoAdvancedControlHandler extends ControlHandlerBase {
       name: target.layerName,
       features: target.selectedFeatures
     });
+    if (viewerContext && Array.isArray(options?.coords)) {
+      viewerContext.clickCoordinates = [...options.coords];
+    }
     this.openMiaPopup(
       target.miaTasks,
       target.featureData,

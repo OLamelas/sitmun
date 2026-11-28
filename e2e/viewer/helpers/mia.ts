@@ -321,9 +321,12 @@ export async function openPublicDashboard(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/public\/dashboard/);
 }
 
-/** Drive FeatureInfo.callback at the map center (stub GetFeatureInfo, not responseCallback). */
-export async function identifyAtMapCenter(page: Page): Promise<void> {
-  await page.evaluate(async () => {
+/**
+ * Drive FeatureInfo.callback at the map center (stub GetFeatureInfo, not responseCallback).
+ * Resolves to the identified map coordinate.
+ */
+export async function identifyAtMapCenter(page: Page): Promise<number[]> {
+  return page.evaluate(async () => {
     const w = window as unknown as {
       TC?: {
         Map?: {
@@ -353,6 +356,7 @@ export async function identifyAtMapCenter(page: Page): Promise<void> {
       throw new Error('map center unavailable');
     }
     await fi.callback(center);
+    return [...center];
   });
 }
 

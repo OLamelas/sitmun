@@ -480,6 +480,65 @@ class TemplateExecutionMiaRenderTest extends TemplateExecutionServiceTestFixture
   }
 
   @Test
+  void renderMoreInfoAdvancedMapsClickCoordinatesToChildParameters() {
+    TaskRepository taskRepository = mock(TaskRepository.class);
+    TemplateRequestCoordinatesService coordinatesService =
+        mock(TemplateRequestCoordinatesService.class);
+    when(coordinatesService.build(any(), any()))
+        .thenReturn(requestCoordinatesWithUserPermission(7));
+    TemplateExecutionService service =
+        newService(
+            taskRepository,
+            mock(TaskRelationRepository.class),
+            mock(ProxyConfigurationService.class),
+            mock(DatabaseConnectionService.class),
+            mock(HttpClientFactory.class),
+            mock(SystemVariableResolver.class),
+            mock(TemplateRenderService.class),
+            coordinatesService,
+            new ObjectMapper());
+
+    Task miaTask = mock(Task.class);
+    when(miaTask.getId()).thenReturn(16);
+    when(miaTask.getName()).thenReturn("MIA parent");
+    when(miaTask.getType())
+        .thenReturn(
+            TaskType.builder().id(DomainConstants.Tasks.TASK_TYPE_ID_MORE_INFO_ADVANCED).build());
+    when(miaTask.getProperties())
+        .thenReturn(Map.of("parentLayout", "scroll", "childTaskOrderIds", List.of(101)));
+
+    Task childTask = mock(Task.class);
+    when(childTask.getId()).thenReturn(101);
+    when(childTask.getName()).thenReturn("Point");
+    when(childTask.getProperties())
+        .thenReturn(
+            Map.of(
+                DomainConstants.Tasks.PROPERTY_SCOPE,
+                DomainConstants.Tasks.SCOPE_URL,
+                DomainConstants.Tasks.PROPERTY_COMMAND,
+                "https://example.org/at/{x}/{y}",
+                DomainConstants.Tasks.PROPERTY_PARAMETERS,
+                List.of(
+                    Map.of("name", "x", "value", "clickX"),
+                    Map.of("name", "y", "value", "clickY"))));
+
+    when(taskRepository.findById(16)).thenReturn(Optional.of(miaTask));
+    when(taskRepository.findById(101)).thenReturn(Optional.of(childTask));
+
+    MoreInfoAdvancedRenderRequestDto request = new MoreInfoAdvancedRenderRequestDto();
+    request.setAppId(5);
+    request.setTerId(7);
+    request.setMiaTaskIds(List.of(16));
+    request.setParameters(Map.of("clickX", "feature-attribute"));
+    request.setClickCoordinates(List.of(422500.5, 4608500.25));
+
+    MoreInfoAdvancedRenderResponseDto result = service.renderMoreInfoAdvanced(request, "en");
+
+    assertThat(result.getTasks().get(0).getHtml())
+        .contains("https://example.org/at/422500.5/4608500.25");
+  }
+
+  @Test
   void renderMoreInfoAdvancedRejectsBasicViewerHookTask() {
     TaskRepository taskRepository = mock(TaskRepository.class);
     TemplateRequestCoordinatesService coordinatesService =

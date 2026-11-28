@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **MIA**: `POST /api/tasks/template/more-info-advanced/render` accepts `clickCoordinates` `[x, y]` and maps them as `clickX` and `clickY`, ahead of feature attributes of those names ([#359](https://github.com/sitmun/sitmun/issues/359)).
+
 ### Fixed
 
 - **Territories**: A territory with **Territorio bloqueado** on is no longer listed or counted for clients, and its profile, MBTiles, short URLs, services and tasks answer 403 ([#376](https://github.com/sitmun/sitmun/issues/376)). **Upgrade**: data is not changed, and the admin creates territories blocked by default, so list them first with `SELECT ter_id, ter_name FROM stm_territory WHERE ter_blocked = true` (Oracle: `= 1`) and unblock the ones that should stay visible.

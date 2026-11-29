@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **E2E**: The overview-through-proxy spec waits for the map and the overview to load before opening the overview, so a slow runner no longer clicks a tab with no handler yet ([#421](https://github.com/sitmun/sitmun/issues/421)).
 - **E2E**: The MIA PDF export specs use the download bar of their own Plantilla. A second MIA on the layer adds a bar in a hidden tab, and the check failed on two bars ([#309](https://github.com/sitmun/sitmun/issues/309)).
 - **E2E**: The secured WMS stub answers GetMap at the requested size, and the overview-through-proxy spec checks that the overview paints. OpenLayers drew the old 1×1 answer about one pixel wide, off the canvas ([#421](https://github.com/sitmun/sitmun/issues/421)).
+- **E2E**: The `Map chrome responsive (#135)` tests no longer fail when another suite runs at the same time. They caught the missing Tools tab fixed under Viewer Application. A new spec holds the print templates until the map loads, so the tab check fails without the fix.
 
 #### Backend Core
 
@@ -68,6 +69,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Map**: Loaded Layers rows keep their chevron ([#172](https://github.com/sitmun/sitmun/issues/172)). See `sitmun-viewer/CHANGELOG.md`.
 - **Map**: Share links restore the 3D camera ([#175](https://github.com/sitmun/sitmun/issues/175)). See `sitmun-viewer/CHANGELOG.md`.
 - **Map**: A click on the overview tab while the map loads opens the overview ([#450](https://github.com/sitmun/sitmun/issues/450)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: The Tools tab stays on a map page that loads slowly. See `sitmun-viewer/CHANGELOG.md`.
 
 #### Mobile Editor
 

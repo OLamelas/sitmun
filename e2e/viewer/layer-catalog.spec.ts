@@ -1583,6 +1583,26 @@ test.describe('Map chrome responsive (#135)', () => {
     );
   });
 
+  test('tools tab stays when a tool control renders after map load', async ({ page }) => {
+    // Hold the print templates so the left-panel tool slots are still empty at MAPLOAD.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/\/tc-ctl-prnmap(?:-view|-tools)?\.js$/, async (route) => {
+      await held;
+      await route.continue();
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await loginAndOpenMap(page);
+    release();
+
+    await expect(page.locator('#tc-slot-print .tc-ctl')).toBeAttached();
+    await expect(page.locator('#tools-tab')).not.toHaveClass(/tc-hidden/);
+    await expect(page.locator('#tools-tab')).toBeVisible();
+  });
+
   const viewports = [
     { width: 480, height: 360 },
     { width: 768, height: 576 },

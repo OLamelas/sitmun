@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file. The format 
 - **Map**: The embedded map (`embedded-map/:applicationId/:territoryId/:lang`) shows its messages and requests its profile in the address language. It passed that language only to API-SITNA and used the saved or default language for the rest ([#416](https://github.com/sitmun/sitmun/issues/416)).
 - **Map**: A share link saved in 3D reopens in 3D at the same camera; one saved in the flat view stays flat ([#175](https://github.com/sitmun/sitmun/issues/175)).
 - **Map**: A click on the overview tab while the map is still loading opens the overview once the map is ready, instead of being lost ([#450](https://github.com/sitmun/sitmun/issues/450)).
+- **Map**: The Tools tab no longer goes missing on a map page that loads slowly. `script.js` hid it when no tool control had drawn its markup yet; it now checks, once the map is ready, which controls the map registered.
 
 ## [1.3.0] - 2026-11-12
 

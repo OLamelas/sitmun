@@ -2,6 +2,7 @@
 # Upgrade a tagged source database to the shipped 1.3.0 master.
 # Usage: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh postgres-16 [1.2.9]
 #        bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-11 1.2.9 stopped-22c
+#        bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-11 1.2.9 from-1.2.3
 # SITMUN_SOURCE_LIQUIBASE=4.29 seeds with that Liquibase instead of the one the release shipped.
 set -uo pipefail
 
@@ -10,6 +11,9 @@ SOURCE="${2:-1.2.9}"
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TAG_129="legacy/sitmun-application-stack/sitmun-application-stack/${SOURCE}"
 TAG_127="legacy/sitmun-application-stack/sitmun-application-stack/1.2.7"
+TAG_123="legacy/sitmun-application-stack/sitmun-application-stack/1.2.3"
+PRESTEP_COUNT="$REPO_ROOT/docs/upgrade/sql/1.2.9-translation-ids.count.oracle.sql"
+PRESTEP="$REPO_ROOT/docs/upgrade/sql/1.2.9-translation-ids.renumber.oracle.sql"
 MASTER="$REPO_ROOT/profiles/postgres/liquibase/master.xml"
 PROFILE=postgres
 DB_USER=sitmun3
@@ -106,6 +110,8 @@ shipped_liquibase() {
   esac
 }
 
+# A third argument, legacy, prepares a release before 1.2.7 as the tag to HEAD
+# harness does: its CSVs quoted and, below Oracle 23, its boolean literals rewritten.
 apply_tag() {
   local tag="$1" dest="$2"
   local version
@@ -114,6 +120,12 @@ apply_tag() {
   mkdir -p "$dest"
   git -C "$REPO_ROOT" archive "$tag" "profiles/$LIQUIBASE_PROFILE/liquibase" | tar -x -C "$dest"
   local changelog="$dest/profiles/$LIQUIBASE_PROFILE/liquibase"
+  if [[ "${3:-}" == "legacy" ]]; then
+    python3 "$REPO_ROOT/tools/bin/prepare_extracted_liquibase.py" --csv-width "$changelog"
+    if [[ "$ENGINE" != "oracle-23" ]]; then
+      python3 "$REPO_ROOT/tools/bin/prepare_extracted_liquibase.py" --oracle-booleans "$changelog" >/dev/null
+    fi
+  fi
   local url
   if [[ "$KIND" == "postgres" ]]; then
     url="jdbc:postgresql://${CONTAINER}:5432/sitmun3"
@@ -359,9 +371,161 @@ assert_hop_executed() {
   fi
 }
 
+run_prestep() {
+  { echo "SET HEADING OFF FEEDBACK OFF"; cat "$PRESTEP"; echo "EXIT"; } >"$TMP/prestep.sql"
+  run_sql_file "$TMP/prestep.sql"
+}
+
+prestep_count() {
+  { echo "SET HEADING OFF FEEDBACK OFF PAGESIZE 0"; cat "$PRESTEP_COUNT"; echo "EXIT"; } \
+    | "${DOCKER[@]}" exec -i "$CONTAINER" sqlplus -s "${DB_USER}/${DB_PASS}@//localhost:1521/${SERVICE}" \
+    | tr -d '[:space:]'
+}
+
+translation_snapshot() {
+  sql_count "SELECT COUNT(*) || ':' || SUM(ORA_HASH(tra_id || '|' || tra_eleid || '|' || tra_column || '|' || tra_lanid || '|' || tra_name)) || ':' || (SELECT seq_count FROM stm_sequence WHERE seq_name = 'TRA_ID') FROM stm_translation"
+}
+
+# The boolean rewrite changes the 1.2.3 sitmun:1 checksum. Record the one an
+# unmodified 1.2.3 records, which 1.2.9 accepts.
+seed_123() {
+  start_db
+  apply_tag "$TAG_123" "$TMP/123" legacy || { fail "1.2.3 did not install"; return 1; }
+  printf "UPDATE databasechangelog SET md5sum = '9:99cf8d3a597aeccf7d77f7a7e417469c' WHERE id = '1' AND author = 'sitmun';\nCOMMIT;\nEXIT\n" >"$TMP/md5.sql"
+  run_sql_file "$TMP/md5.sql" >/dev/null
+  local colliding
+  colliding=$(prestep_count)
+  if [[ "$colliding" == "159" ]]; then
+    ok "1.2.3 seed has 159 colliding translation rows"
+  else
+    fail "1.2.3 seed colliding rows=$colliding"
+  fi
+}
+
+# 1.2.9 changeset 5 has run once 22 is recorded. Below Oracle 23 the
+# unmodified 1.2.9 then stops at 22c, which the 1.3.x upgrade finishes.
+apply_129_past_changeset_5() {
+  local label="$1" output
+  output=$(apply_tag "$TAG_129" "$TMP/129" 2>&1)
+  if printf '%s\n' "$output" | grep -q "ORA-00001"; then
+    printf '%s\n' "$output" | grep -E "Running Changeset|ORA-" | tail -5
+    fail "$label: 1.2.9 failed with ORA-00001"
+  elif [[ "$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE id = '22_map_image_task_type'")" == "1" ]]; then
+    ok "$label: 1.2.9 ran past changeset 5"
+  else
+    printf '%s\n' "$output" | grep -E "Running Changeset|ORA-|ERROR" | tail -8
+    fail "$label: 1.2.9 stopped before changeset 22"
+  fi
+}
+
+upgrade_to_head() {
+  local label="$1"
+  boot_backend
+  if wait_health; then
+    ok "$label: upgraded database health is UP"
+  else
+    fail "$label: upgraded database health did not come up"
+    tail -60 "$BACKEND_LOG" || true
+  fi
+  stop_backend
+  assert_hop_executed
+  local seq top
+  seq=$(sql_count "SELECT seq_count FROM stm_sequence WHERE seq_name = 'TRA_ID'")
+  top=$(sql_count "SELECT MAX(tra_id) FROM stm_translation")
+  if [[ -n "$seq" && -n "$top" && "$seq" -gt "$top" ]]; then
+    ok "$label: TRA_ID counter $seq is past the highest id $top"
+  else
+    fail "$label: TRA_ID counter=$seq highest id=$top"
+  fi
+}
+
+assert_prestep_changes_nothing() {
+  local label="$1" before after output
+  before=$(translation_snapshot)
+  output=$(run_prestep 2>&1)
+  after=$(translation_snapshot)
+  if [[ "$before" == "$after" ]] && printf '%s\n' "$output" | grep -q "renumbered: 0"; then
+    ok "$label: pre-step renumbered nothing and left STM_TRANSLATION as it was"
+  else
+    printf '%s\n' "$output"
+    fail "$label: pre-step changed $before -> $after"
+  fi
+}
+
+run_from_123() {
+  if [[ "$KIND" == "postgres" ]]; then
+    echo "from-1.2.3 runs on Oracle" >&2
+    exit 2
+  fi
+  SERVICE=sitmun3
+  [[ "$KIND" == "oracle11" ]] && SERVICE=XE
+  if python3 "$REPO_ROOT/tools/bin/generate_translation_id_prestep.py" --check; then
+    ok "pre-step SQL matches the 1.2.9 translation CSVs"
+  else
+    fail "pre-step SQL is out of date; run tools/bin/generate_translation_id_prestep.py"
+  fi
+
+  echo "── $ENGINE: 1.2.3 then 1.2.9 stops with ORA-00001 (#152) ──"
+  seed_123 || return
+  local output
+  output=$(apply_tag "$TAG_129" "$TMP/129" 2>&1)
+  if printf '%s\n' "$output" | grep -q "ORA-00001" \
+    && printf '%s\n' "$output" | grep -q "Running Changeset: master.xml::5::sitmun"; then
+    printf '%s\n' "$output" | grep -E "Running Changeset|ORA-00001" | tail -3
+    ok "without the pre-step 1.2.9 changeset 5 fails with ORA-00001"
+  else
+    printf '%s\n' "$output" | grep -E "Running Changeset|ORA-|ERROR" | tail -8
+    fail "without the pre-step 1.2.9 did not fail with ORA-00001 at changeset 5"
+  fi
+
+  echo "── $ENGINE: pre-step after that failure, then 1.2.9 again ──"
+  output=$(run_prestep 2>&1)
+  printf '%s\n' "$output" | grep "renumbered" || true
+  if printf '%s\n' "$output" | grep -q "renumbered: 159" && [[ "$(prestep_count)" == "0" ]]; then
+    ok "pre-step renumbered 159 rows and no collision is left"
+  else
+    printf '%s\n' "$output"
+    fail "pre-step after the failure"
+  fi
+  apply_129_past_changeset_5 "retry"
+  upgrade_to_head "retry"
+  assert_prestep_changes_nothing "retry, second run"
+
+  echo "── $ENGINE: pre-step before 1.2.9, the documented order ──"
+  seed_123 || return
+  output=$(run_prestep 2>&1)
+  if printf '%s\n' "$output" | grep -q "renumbered: 159"; then
+    ok "documented order: pre-step renumbered 159 rows"
+  else
+    printf '%s\n' "$output"
+    fail "documented order: pre-step output"
+  fi
+  apply_129_past_changeset_5 "documented order"
+  upgrade_to_head "documented order"
+  assert_prestep_changes_nothing "documented order, second run"
+
+  echo "── $ENGINE: pre-step on a 1.2.9 database ──"
+  start_db
+  apply_tag "$TAG_129" "$TMP/129" >/dev/null 2>&1
+  if [[ "$(prestep_count)" == "0" ]]; then
+    ok "1.2.9 database has no colliding rows"
+  else
+    fail "1.2.9 database colliding rows=$(prestep_count)"
+  fi
+  assert_prestep_changes_nothing "1.2.9 database"
+}
+
 echo "── Build backend jar ──"
 (cd "$REPO_ROOT" && ./gradlew --no-daemon -q :sitmun-backend:bootJar) || { echo "bootJar failed" >&2; exit 1; }
 JAR=$(ls -t "$REPO_ROOT"/sitmun-backend/build/libs/*.jar | grep -v -- '-plain\.jar$' | head -1)
+
+if [[ "${3:-}" == "from-1.2.3" ]]; then
+  run_from_123
+  echo ""
+  printf " Results: %d passed, %d failed\n" "$PASS" "$FAIL"
+  [[ "$FAIL" -eq 0 ]]
+  exit
+fi
 
 if [[ "${3:-}" == "stopped-22c" ]]; then
   run_stopped_at_22c

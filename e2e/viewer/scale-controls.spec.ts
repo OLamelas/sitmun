@@ -73,4 +73,21 @@ test.describe('Scale and scale bar together (#374)', () => {
     );
     expect(topmost).toContain('tc-ctl-sb');
   });
+
+  test('the scale selector binds its tooltip and logs no Controller error', async ({ page }) => {
+    const controllerErrors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error' && message.text().includes('new Controller')) {
+        controllerErrors.push(message.text());
+      }
+    });
+    await login(page);
+    await page.goto(`/user/map/${APP_ID}/${TERRITORY_ID}`, { waitUntil: 'domcontentloaded' });
+
+    const button = page.locator('.tc-ctl-ss input[type="button"]');
+    await expect(button).toBeVisible({ timeout: 90_000 });
+    await expect(page.locator('.map-loading-overlay')).toBeHidden({ timeout: 90_000 });
+    await expect(button).not.toHaveAttribute('title', /\[\[/);
+    expect(controllerErrors).toEqual([]);
+  });
 });

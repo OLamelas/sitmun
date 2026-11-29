@@ -42,6 +42,18 @@ index faad6c4132728bf568a77b38efe7bad7b6371a9e..2d79a18755719c43d8566829d06c596b
                  return onLogoError();
              });
          } else {
+diff --git a/TC/control/ScaleSelector.js b/TC/control/ScaleSelector.js
+index baa552043a4e24ae8fa8da047fd3ca7367f9aa94..d0c22cce72314015ee22915f5fa61fa70f5e0d75 100644
+--- a/TC/control/ScaleSelector.js
++++ b/TC/control/ScaleSelector.js
+@@ -22,6 +22,7 @@ class ScaleSelector extends Scale {
+     }
+ 
+     async render(callback) {
++        this.model = { estimatedMapSize: '' };
+         if (!this.map) {
+             throw Error('ScaleSelector no registrado');
+         }
 diff --git a/TC/templates/tc-ctl-cbms.mjs b/TC/templates/tc-ctl-cbms.mjs
 new file mode 100644
 index 0000000000000000000000000000000000000000..7a12af8590fedf2b3f946473eb1d3680d954b0a5

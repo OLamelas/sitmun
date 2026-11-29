@@ -1593,6 +1593,9 @@ test.describe('Map chrome responsive (#135)', () => {
       await held;
       await route.continue();
     });
+    // MAPREADY awaits every control render unless one rejects. Fail the scale
+    // selector chunk so MAPREADY fires while print is still held.
+    await page.route(/\/tc-ctl-ss\.js$/, (route) => route.abort());
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await loginAndOpenMap(page);

@@ -74,7 +74,7 @@ TREE_ALLOWLIST: dict[str, tuple[str, ...]] = {
 
 MASTER_NAMES = frozenset({"master.xml", "db.changelog-master.yaml"})
 
-VERSION_FILE = re.compile(r"^releases/(\d+\.\d+\.\d+)(-upgrade)?\.yaml$")
+VERSION_FILE = re.compile(r"^releases/(\d+\.\d+\.\d+)\.yaml$")
 YAML_ADDED = (
     ("include", re.compile(r"^  - include:\s*$")),
     ("file", re.compile(r"^      file:\s*([\"']?)(\S+?)\1\s*$")),
@@ -84,7 +84,6 @@ YAML_ADDED = (
 XML_INCLUDE_LINE = re.compile(r"^\s*<include\s+([^>]*?)\s*/>\s*$")
 XML_ATTR = re.compile(r'(\w+)="([^"]*)"')
 XML_NOTE = re.compile(r"^\s*(<!--.*-->)?\s*$")
-YAML_UPGRADE_FILE = re.compile(r"^      file:\s*([\"']?)upgrade/db\.changelog-upgrade\.yaml\1\s*$")
 
 
 @dataclass(frozen=True)
@@ -355,26 +354,22 @@ def master_violations(
     files, bad = _added_includes(added, xml=xml)
     problems.extend(f"only releases/<version>.yaml includes may be added: {line}" for line in bad)
     last_kept = max(kept, default=-1)
-    upgrade_at = next((i for i, line in enumerate(new) if not xml and YAML_UPGRADE_FILE.match(line)), None)
-    order: dict[bool, list[tuple[int, ...]]] = {True: [], False: []}
+    versions: list[tuple[int, ...]] = []
     for index, name in files:
         match = VERSION_FILE.match(name)
         if not match:
             problems.append(f"{name}: not releases/<version>.yaml")
             continue
-        version, early = version_key(match.group(1)), bool(match.group(2))
-        if early and (xml or upgrade_at is None or index > upgrade_at):
-            problems.append(f"{name}: an -upgrade file goes before upgrade/db.changelog-upgrade.yaml, in the shipped master only")
-        elif not early and index < last_kept:
+        version = version_key(match.group(1))
+        if index < last_kept:
             problems.append(f"{name}: goes after every released entry")
         if version <= released:
             problems.append(f"{name}: {match.group(1)} is already released")
         if not exists(name):
             problems.append(f"{name}: no such file")
-        order[early].append(version)
-    problems.extend(
-        "version includes are not in ascending order" for versions in order.values() if versions != sorted(set(versions))
-    )
+        versions.append(version)
+    if versions != sorted(set(versions)):
+        problems.append("version includes are not in ascending order")
     return problems
 
 

@@ -116,6 +116,14 @@ class VersionCheckGeneratorTest(unittest.TestCase):
         self.assertIn("lang.lan_shortname = 'oc-aranes'", generated)
         self.assertIn("'Cap de donades'", generated)
 
+    def test_release_131_restore_changesets_are_generated(self) -> None:
+        generator = load_generator()
+        shipped = generator.RELEASE_131.read_text()
+        rows = generator.load_fixture("postgres-16.csv"), generator.load_fixture("oracle-23.csv")
+        self.assertEqual(shipped, generator.release_131(*rows, shipped))
+        other = "  - changeSet:\n      id: 1.3.1-358-x\n      author: sitmun\n"
+        self.assertTrue(generator.release_131(*rows, shipped + other).endswith(other))
+
     def test_restore_gives_master_xml_rows_their_file_back(self) -> None:
         generator = load_generator()
         for fixture, name in (("postgres-16.csv", "postgresql"), ("oracle-23.csv", "oracle")):
@@ -123,8 +131,7 @@ class VersionCheckGeneratorTest(unittest.TestCase):
             check = (UPGRADE / f"00-version-check.{name}.sql").read_text()
             replacements = generator.ORACLE_REPLACEMENTS if name == "oracle" else ()
             generated = generator.restore_filenames(rows, check, replacements)
-            shipped = (UPGRADE.parent / "releases/1.3.1" / f"00-restore-changelog-filenames.{name}.sql").read_text()
-            self.assertEqual(generated, shipped, name)
+            self.assertIn(generator.restore_changeset(name, generated), generator.RELEASE_131.read_text(), name)
             head, _, rest = generated.partition("\nBEGIN\n")
             updates, _, body = rest.partition("  SELECT COUNT(*) INTO base_present")
             self.assertEqual(check, head + "\nBEGIN\n  SELECT COUNT(*) INTO base_present" + body, name)

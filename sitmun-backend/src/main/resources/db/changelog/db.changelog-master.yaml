@@ -1,8 +1,4 @@
 databaseChangeLog:
-  # releases/<version>-upgrade.yaml runs before the upgrade path: 1.3.1 renames 1.2.x rows the 1.3.0 version check reads (#403).
-  - include:
-      file: releases/1.3.1-upgrade.yaml
-      relativeToChangelogFile: true
   - include:
       file: upgrade/db.changelog-upgrade.yaml
       relativeToChangelogFile: true
@@ -255,4 +251,8 @@ databaseChangeLog:
             endDelimiter: ";"
   - include:
       file: literal-translation-value-pkey.postgresql.sql
+      relativeToChangelogFile: true
+  # The 1.3.1 #403 restore changesets carry runOrder: first, so they run before the upgrade path.
+  - include:
+      file: releases/1.3.1.yaml
       relativeToChangelogFile: true

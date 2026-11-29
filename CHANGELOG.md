@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Stack
 
+- **Database**: Each version's Liquibase changes sit in one file, `releases/<version>.yaml`, with the SQL inline. `test_changelog_logical_paths.py` rejects `sqlFile`, `loadData`, and `releases/<version>/` folders. The #403 restore changesets move into `releases/1.3.1.yaml` with `runOrder: first` and `validCheckSum: ANY`, so a database that ran them still starts. See [docs/database-changelogs.md](docs/database-changelogs.md).
 - **Security**: `compose.yaml` no longer publishes the backend on host port 9001 or the proxy on 9002. Port 9001 skipped the nginx front. [`compose.dev-ports.yaml`](compose.dev-ports.yaml) publishes both, and `profiles/development-*.env` load it through `COMPOSE_FILE`. A development `.env` copied before this change needs those `COMPOSE_PATH_SEPARATOR` and `COMPOSE_FILE` lines. The front still reaches them at `/backend/` and `/middleware/`.
 
 ### Fixed

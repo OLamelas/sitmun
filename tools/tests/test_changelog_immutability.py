@@ -510,10 +510,10 @@ class MasterGateTest(unittest.TestCase):
         current = TAGGED_YAML + _include("releases/1.3.1.yaml") + _include("releases/1.4.0.yaml")
         self.assertEqual([], self.check(TAGGED_YAML, current))
 
-    def test_an_upgrade_include_goes_before_the_upgrade_path(self) -> None:
-        before = TAGGED_YAML.replace(UPGRADE, "  # why\n" + _include("releases/1.3.1-upgrade.yaml") + UPGRADE)
-        self.assertEqual([], self.check(TAGGED_YAML, before))
-        self.assertEqual(1, len(self.check(TAGGED_YAML, TAGGED_YAML + _include("releases/1.3.1-upgrade.yaml"))))
+    def test_an_upgrade_include_fails_anywhere(self) -> None:
+        before = TAGGED_YAML.replace(UPGRADE, _include("releases/1.3.1-upgrade.yaml") + UPGRADE)
+        self.assertNotEqual([], self.check(TAGGED_YAML, before))
+        self.assertNotEqual([], self.check(TAGGED_YAML, TAGGED_YAML + _include("releases/1.3.1-upgrade.yaml")))
 
     def test_editing_or_removing_a_released_line_fails(self) -> None:
         self.assertNotEqual([], self.check(TAGGED_YAML, TAGGED_YAML.replace("id: baseline", "id: other")))

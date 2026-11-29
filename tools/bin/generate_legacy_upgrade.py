@@ -472,7 +472,7 @@ def sequences(oracle: bool) -> str:
 
 
 CATCH_UP = LEGACY.parent / "1.2.8-to-1.2.9"
-RELEASE_131 = LEGACY.parents[1] / "releases/1.3.1"
+RELEASE_131 = LEGACY.parents[1] / "releases/1.3.1.yaml"
 PG_WIDEN = (
     ("stm_fil_gi", "fgi_valuetype", 50),
     ("stm_geoinfo", "geo_type", 50),
@@ -839,6 +839,47 @@ def catch_up(dialect: str) -> str:
     return "\n\n".join(blocks) + "\n"
 
 
+def restore_changeset(dialect: str, sql: str) -> str:
+    body = "".join(f"              {line}\n" if line else "\n" for line in sql.rstrip("\n").split("\n"))
+    return f"""  - changeSet:
+      id: 1.3.1-403-restore-changelog-filenames-{dialect}
+      author: sitmun
+      dbms: {dialect}
+      logicalFilePath: master.xml
+      runOrder: first
+      validCheckSum: ANY
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = 'upgrade-version-check-{dialect}' AND author = 'sitmun'
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+{body}"""
+
+
+def release_131(
+    postgres_rows: list[tuple[str, str, str]], oracle_rows: list[tuple[str, str, str]], current: str
+) -> str:
+    """releases/1.3.1.yaml with the restore changesets first and every other changeset of `current` kept."""
+    others = [
+        item
+        for item in re.split(r"^(?=  - changeSet:)", current, flags=re.M)[1:]
+        if "\n      id: 1.3.1-403-restore-changelog-filenames-" not in item
+    ]
+    return (
+        "databaseChangeLog:\n"
+        + restore_changeset("postgresql", restore_filenames(postgres_rows, version_check_postgres(postgres_rows)))
+        + restore_changeset(
+            "oracle", restore_filenames(oracle_rows, version_check_oracle(oracle_rows), ORACLE_REPLACEMENTS)
+        )
+        + "".join(others)
+    )
+
+
 def main() -> None:
     version_check = LEGACY.parent
     version_check.mkdir(parents=True, exist_ok=True)
@@ -846,12 +887,8 @@ def main() -> None:
     CATCH_UP.mkdir(parents=True, exist_ok=True)
     postgres_rows = load_fixture("postgres-16.csv")
     oracle_rows = load_fixture("oracle-23.csv")
-    (RELEASE_131 / "00-restore-changelog-filenames.postgresql.sql").write_text(
-        restore_filenames(postgres_rows, version_check_postgres(postgres_rows))
-    )
-    (RELEASE_131 / "00-restore-changelog-filenames.oracle.sql").write_text(
-        restore_filenames(oracle_rows, version_check_oracle(oracle_rows), ORACLE_REPLACEMENTS)
-    )
+    current = RELEASE_131.read_text() if RELEASE_131.is_file() else ""
+    RELEASE_131.write_text(release_131(postgres_rows, oracle_rows, current))
     (version_check / "00-version-check.postgresql.sql").write_text(version_check_postgres(postgres_rows))
     (version_check / "00-version-check.oracle.sql").write_text(version_check_oracle(oracle_rows))
     (CATCH_UP / "01-catch-up.postgresql.sql").write_text(catch_up("postgresql"))

@@ -19,12 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fill_vacant
 
 ROOT = Path(__file__).resolve().parents[2]
-LEGACY = ROOT / "sitmun-backend/src/main/resources/db/changelog/upgrade/1.2.9-to-1.3.0"
+LEGACY = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/from-1.2.9"
 FIXTURES = ROOT / "sitmun-backend/src/test/resources/db/databasechangelog/1.2.9"
 SEED = ROOT / "tools/seed-data/baseline"
 COUNTERS = (
     ROOT
-    / "sitmun-backend/src/main/resources/db/changelog/baseline/05-sequence-counters.postgresql.sql"
+    / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/05-sequence-counters.postgresql.sql"
 )
 
 COUNTER_ROW = re.compile(
@@ -471,8 +471,8 @@ def sequences(oracle: bool) -> str:
     return sequence_preamble() + ";\n".join(lines) + ";\n"
 
 
-CATCH_UP = LEGACY.parent / "1.2.8-to-1.2.9"
-RELEASE_131 = LEGACY.parents[1] / "releases/1.3.1.yaml"
+CATCH_UP = LEGACY.parents[1] / "1.2.9"
+RELEASE_131 = LEGACY.parents[1] / "1.3.1.yaml"
 PG_WIDEN = (
     ("stm_fil_gi", "fgi_valuetype", 50),
     ("stm_geoinfo", "geo_type", 50),
@@ -881,7 +881,7 @@ def release_131(
 
 
 def main() -> None:
-    version_check = LEGACY.parent
+    version_check = CATCH_UP
     version_check.mkdir(parents=True, exist_ok=True)
     LEGACY.mkdir(parents=True, exist_ok=True)
     CATCH_UP.mkdir(parents=True, exist_ok=True)

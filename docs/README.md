@@ -2,7 +2,7 @@
 
 Setup and the published images are in the [repository README](../README.md) and [DEPLOYMENT.md](../DEPLOYMENT.md).
 
-- [Database changelogs](database-changelogs.md): one Liquibase folder per version, frozen at the release tag
+- [Database changelogs](database-changelogs.md): one Liquibase entry per version, frozen at the release tag
 - [Upgrade 1.2.8 to 1.3.0](upgrade/1.2.8-to-1.3.0.md)
 - [Upgrade 1.2.9 to 1.3.0](upgrade/1.2.9-to-1.3.0.md)
 

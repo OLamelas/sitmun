@@ -12,6 +12,13 @@ Once a vMAJOR.MINOR.PATCH tag exists, a file in a checked tree that exists at
 the newest such tag must keep that tag's content, whatever its name. A master
 from that tag keeps every line and only gains `releases/<version>.yaml`
 includes for versions after the tag (docs/database-changelogs.md).
+
+1.3.1 moved the shipped v1.3.0 files into `releases/1.2.9/` and
+`releases/1.3.0/` (MOVED). A moved file keeps its v1.3.0 content at its new
+path. The shipped master and `upgrade/db.changelog-upgrade.yaml` were split
+into `releases/1.2.9.yaml` and `releases/1.3.0.yaml`, which keep every
+changeset id; the upgrade jobs check their checksums. Drop MOVED and SPLIT
+once a tag holds the new paths.
 """
 
 from __future__ import annotations
@@ -73,6 +80,21 @@ TREE_ALLOWLIST: dict[str, tuple[str, ...]] = {
 }
 
 MASTER_NAMES = frozenset({"master.xml", "db.changelog-master.yaml"})
+
+SHIPPED_TREE = "sitmun-backend/src/main/resources/db/changelog"
+# v1.3.0 path prefix -> path prefix since 1.3.1, inside SHIPPED_TREE.
+MOVED = (
+    ("upgrade/1.2.9-to-1.3.0/", "releases/1.3.0/from-1.2.9/"),
+    ("upgrade/1.2.8-to-1.2.9/", "releases/1.2.9/"),
+    ("upgrade/00-version-check.", "releases/1.2.9/00-version-check."),
+    ("baseline/", "releases/1.3.0/baseline/"),
+    ("service-check-observed-timestamptz.", "releases/1.3.0/service-check-observed-timestamptz."),
+    ("setup-language-configured.", "releases/1.3.0/setup-language-configured."),
+    ("literal-translation-value-pkey.", "releases/1.3.0/literal-translation-value-pkey."),
+)
+SPLIT = ("db.changelog-master.yaml", "upgrade/db.changelog-upgrade.yaml")
+SPLIT_INTO = ("releases/1.2.9.yaml", "releases/1.3.0.yaml")
+CHANGESET_ID = re.compile(r"^      id:\s*(\S+)\s*$", re.M)
 
 VERSION_FILE = re.compile(r"^releases/(\d+\.\d+\.\d+)\.yaml$")
 YAML_ADDED = (
@@ -373,13 +395,84 @@ def master_violations(
     return problems
 
 
+def moved_pair(rel: str) -> tuple[str, str] | None:
+    """(v1.3.0 path, current path) when rel is either side of a MOVED file."""
+    if not rel.startswith(SHIPPED_TREE + "/"):
+        return None
+    inner = rel[len(SHIPPED_TREE) + 1 :]
+    for old, new in MOVED:
+        if inner.startswith(new):
+            return f"{SHIPPED_TREE}/{old}{inner[len(new):]}", rel
+        if inner.startswith(old):
+            return rel, f"{SHIPPED_TREE}/{new}{inner[len(old):]}"
+    return None
+
+
+def follow_moves(master: str) -> str:
+    """A released master with its `path: db/changelog/...` lines pointed at the MOVED files."""
+    lines = []
+    for line in master.splitlines(keepends=True):
+        if line.lstrip().startswith("path: db/changelog/"):
+            for old, new in MOVED:
+                line = line.replace(f"path: db/changelog/{old}", f"path: db/changelog/{new}")
+        lines.append(line)
+    return "".join(lines)
+
+
+def split_violations(repo_root: Path, tag: str) -> list[str]:
+    """Why the split of the v1.3.0 master and upgrade changelog breaks the policy."""
+    tree = repo_root / SHIPPED_TREE
+    problems: list[str] = []
+    now = "".join((tree / name).read_text(encoding="utf-8") for name in SPLIT_INTO if (tree / name).is_file())
+    present = set(CHANGESET_ID.findall(now))
+    for name in SPLIT:
+        shipped = subprocess.run(
+            ["git", "show", f"{tag}:{SHIPPED_TREE}/{name}"], cwd=repo_root, capture_output=True, text=True, check=False
+        )
+        problems.extend(
+            f"{SHIPPED_TREE}/{name}: changeset {i} is in neither {SPLIT_INTO[0]} nor {SPLIT_INTO[1]}"
+            for i in CHANGESET_ID.findall(shipped.stdout)
+            if i not in present
+        )
+    master = (tree / "db.changelog-master.yaml").read_text(encoding="utf-8")
+    files, bad = _added_includes(list(enumerate(master.splitlines()[1:])), xml=False)
+    names = [name for _, name in files]
+    problems.extend(f"{SHIPPED_TREE}/db.changelog-master.yaml: only releases/<version>.yaml includes: {line}" for line in bad)
+    problems.extend(
+        f"{SHIPPED_TREE}/db.changelog-master.yaml: {name}: not an existing releases/<version>.yaml"
+        for name in names
+        if not VERSION_FILE.match(name) or not (tree / name).is_file()
+    )
+    versions = [version_key(m.group(1)) for name in names if (m := VERSION_FILE.match(name))]
+    if versions != sorted(set(versions)):
+        problems.append(f"{SHIPPED_TREE}/db.changelog-master.yaml: version includes are not in ascending order")
+    return problems
+
+
 def released_file_violations(
     repo_root: Path, tree_rels: list[str], changed_files: list[str], tag: str
 ) -> list[str]:
     prefixes = [t.rstrip("/") + "/" for t in tree_rels]
     violations: list[str] = []
-    for rel in sorted({f.replace("\\", "/") for f in changed_files if f}):
+    split = {f"{SHIPPED_TREE}/{name}" for name in SPLIT + SPLIT_INTO}
+    changed = sorted({f.replace("\\", "/") for f in changed_files if f})
+    if split & set(changed) and (repo_root / SHIPPED_TREE / SPLIT_INTO[0]).is_file():
+        violations.extend(split_violations(repo_root, tag))
+    for rel in changed:
         if not any(rel.startswith(p) for p in prefixes):
+            continue
+        if rel in split and (repo_root / SHIPPED_TREE / SPLIT_INTO[0]).is_file():
+            continue
+        pair = moved_pair(rel)
+        if pair and (repo_root / pair[1]).is_file():
+            old, new = pair
+            shipped = subprocess.run(["git", "show", f"{tag}:{old}"], cwd=repo_root, capture_output=True, check=False)
+            if shipped.returncode != 0:
+                continue
+            if (repo_root / old).is_file():
+                violations.append(f"{old}: still present beside {new}")
+            elif (repo_root / new).read_bytes() != shipped.stdout:
+                violations.append(f"moved:{old}:{new}")
             continue
         shipped = subprocess.run(
             ["git", "show", f"{tag}:{rel}"], cwd=repo_root, capture_output=True, check=False
@@ -389,7 +482,7 @@ def released_file_violations(
         current = repo_root / rel
         if Path(rel).name in MASTER_NAMES and current.is_file():
             problems = master_violations(
-                shipped.stdout.decode("utf-8"),
+                follow_moves(shipped.stdout.decode("utf-8")),
                 current.read_text(encoding="utf-8"),
                 xml=rel.endswith(".xml"),
                 released=version_key(tag[1:]),
@@ -482,9 +575,18 @@ def main(argv: list[str] | None = None) -> int:
             if ": " in rel:
                 released.append(rel)
                 continue
-            diff = subprocess.run(
-                ["git", "diff", tag, "--", rel], cwd=repo_root, capture_output=True, text=True, check=False
-            ).stdout
+            if rel.startswith("moved:"):
+                _, old, new = rel.split(":")
+                before = subprocess.run(
+                    ["git", "show", f"{tag}:{old}"], cwd=repo_root, capture_output=True, text=True, check=False
+                ).stdout
+                after = (repo_root / new).read_text(encoding="utf-8")
+                diff = "\n".join(difflib.unified_diff(before.splitlines(), after.splitlines(), old, new, lineterm=""))
+                rel = f"{new} (was {old})"
+            else:
+                diff = subprocess.run(
+                    ["git", "diff", tag, "--", rel], cwd=repo_root, capture_output=True, text=True, check=False
+                ).stdout
             if not (is_valid_checksum_only_diff(diff) or is_master_xml_pin_only_diff(diff)):
                 released.append(rel)
 

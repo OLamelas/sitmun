@@ -576,5 +576,140 @@ class MasterGateTest(unittest.TestCase):
             self.assertIn(master, buf.getvalue())
 
 
+MOVED_OLD = f"{BACKEND_TREE}/baseline/x.sql"
+MOVED_NEW = f"{BACKEND_TREE}/releases/1.3.0/baseline/x.sql"
+SPLIT_MASTER = f"{BACKEND_TREE}/db.changelog-master.yaml"
+SPLIT_UPGRADE = f"{BACKEND_TREE}/upgrade/db.changelog-upgrade.yaml"
+
+
+def _changeset(name: str) -> str:
+    return f"  - changeSet:\n      id: {name}\n      author: sitmun\n"
+
+
+def _move(root: Path, old: str, new: str, content: str | None = None) -> None:
+    (root / new).parent.mkdir(parents=True, exist_ok=True)
+    (root / new).write_text((root / old).read_text(encoding="utf-8") if content is None else content, encoding="utf-8")
+    (root / old).unlink()
+
+
+def _split_repo(root: Path) -> None:
+    """A v1.3.0 with changesets in the master and the upgrade changelog, then split by version."""
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "t@example.org")
+    _git(root, "config", "user.name", "t")
+    (root / SPLIT_UPGRADE).parent.mkdir(parents=True)
+    (root / SPLIT_MASTER).write_text("databaseChangeLog:\n" + _changeset("baseline") + _changeset("fix"), encoding="utf-8")
+    (root / SPLIT_UPGRADE).write_text("databaseChangeLog:\n" + _changeset("check") + _changeset("hop"), encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "release")
+    _git(root, "tag", "-a", "v1.3.0", "-m", "v1.3.0")
+    (root / SPLIT_UPGRADE).unlink()
+    releases = root / BACKEND_TREE / "releases"
+    releases.mkdir()
+    (releases / "1.2.9.yaml").write_text("databaseChangeLog:\n" + _changeset("check"), encoding="utf-8")
+    (releases / "1.3.0.yaml").write_text(
+        "databaseChangeLog:\n" + _changeset("hop") + _changeset("baseline") + _changeset("fix"), encoding="utf-8"
+    )
+    (root / SPLIT_MASTER).write_text(
+        "databaseChangeLog:\n  # One entry per version.\n" + _include("releases/1.2.9.yaml") + _include("releases/1.3.0.yaml"),
+        encoding="utf-8",
+    )
+
+
+class MovedLayoutGateTest(unittest.TestCase):
+    """1.3.1 moved the v1.3.0 files under releases/ and split two changelogs by version."""
+
+    def check(self, root: Path, *changed: str) -> list[str]:
+        return cci.released_file_violations(root, [BACKEND_TREE], list(changed), "v1.3.0")
+
+    def test_a_moved_path_pairs_with_its_v130_path_from_either_side(self) -> None:
+        self.assertEqual(cci.moved_pair(MOVED_OLD), (MOVED_OLD, MOVED_NEW))
+        self.assertEqual(cci.moved_pair(MOVED_NEW), (MOVED_OLD, MOVED_NEW))
+        self.assertEqual(
+            cci.moved_pair(f"{BACKEND_TREE}/releases/1.2.9/01-catch-up.oracle.sql"),
+            (f"{BACKEND_TREE}/upgrade/1.2.8-to-1.2.9/01-catch-up.oracle.sql", f"{BACKEND_TREE}/releases/1.2.9/01-catch-up.oracle.sql"),
+        )
+        for rel in (f"{BACKEND_TREE}/releases/1.3.1.yaml", "profiles/showcase/liquibase/baseline/x.sql"):
+            with self.subTest(rel=rel):
+                self.assertIsNone(cci.moved_pair(rel))
+
+    def test_a_released_master_follows_the_moved_files(self) -> None:
+        tagged = "      - sqlFile:\n          path: db/changelog/baseline/01-schema.h2.sql\n      file: baseline/x.yaml\n"
+        self.assertEqual(
+            cci.follow_moves(tagged),
+            "      - sqlFile:\n          path: db/changelog/releases/1.3.0/baseline/01-schema.h2.sql\n      file: baseline/x.yaml\n",
+        )
+
+    def test_a_moved_file_with_its_v130_content_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _released_repo(root, "v1.3.0")
+            _move(root, MOVED_OLD, MOVED_NEW)
+            self.assertEqual(self.check(root, MOVED_OLD, MOVED_NEW), [])
+
+    def test_a_moved_file_with_other_content_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _released_repo(root, "v1.3.0")
+            _move(root, MOVED_OLD, MOVED_NEW, "--changeset sitmun:1\nedited\n")
+            self.assertEqual(self.check(root, MOVED_NEW), [f"moved:{MOVED_OLD}:{MOVED_NEW}"])
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                rc = cci.main(["--repo-root", str(root), "--tree", BACKEND_TREE, "--changed-file", MOVED_NEW])
+            self.assertEqual(rc, 1)
+            self.assertIn(f"{MOVED_NEW} (was {MOVED_OLD})", buf.getvalue())
+
+    def test_a_moved_file_may_gain_only_a_master_xml_pin(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _released_repo(root, "v1.3.0")
+            _move(root, MOVED_OLD, MOVED_NEW, "--changeset sitmun:1 logicalFilePath:master.xml\n")
+            with patch("sys.stdout", io.StringIO()):
+                rc = cci.main(["--repo-root", str(root), "--tree", BACKEND_TREE, "--changed-file", MOVED_NEW])
+            self.assertEqual(rc, 0)
+
+    def test_a_copy_left_at_the_v130_path_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _released_repo(root, "v1.3.0")
+            (root / MOVED_NEW).parent.mkdir(parents=True)
+            (root / MOVED_NEW).write_text((root / MOVED_OLD).read_text(encoding="utf-8"), encoding="utf-8")
+            self.assertEqual(self.check(root, MOVED_NEW), [f"{MOVED_OLD}: still present beside {MOVED_NEW}"])
+
+    def test_a_split_that_keeps_every_changeset_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _split_repo(root)
+            self.assertEqual(self.check(root, SPLIT_MASTER, SPLIT_UPGRADE, f"{BACKEND_TREE}/releases/1.3.0.yaml"), [])
+
+    def test_a_split_that_loses_a_changeset_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _split_repo(root)
+            (root / BACKEND_TREE / "releases" / "1.3.0.yaml").write_text(
+                "databaseChangeLog:\n" + _changeset("baseline") + _changeset("fix"), encoding="utf-8"
+            )
+            self.assertEqual(
+                self.check(root, f"{BACKEND_TREE}/releases/1.3.0.yaml"),
+                [f"{SPLIT_UPGRADE}: changeset hop is in neither releases/1.2.9.yaml nor releases/1.3.0.yaml"],
+            )
+
+    def test_the_split_master_holds_only_ordered_existing_version_includes(self) -> None:
+        head = "databaseChangeLog:\n"
+        for name, body in (
+            ("a changeset", head + _include("releases/1.2.9.yaml") + _include("releases/1.3.0.yaml") + _changeset("late")),
+            ("unordered", head + _include("releases/1.3.0.yaml") + _include("releases/1.2.9.yaml")),
+            ("missing file", head + _include("releases/1.2.9.yaml") + _include("releases/1.3.0.yaml") + _include("releases/1.3.1.yaml")),
+            ("not a version file", head + _include("releases/1.2.9.yaml") + _include("releases/1.3.0/x.yaml")),
+        ):
+            with self.subTest(master=name), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                _split_repo(root)
+                (root / SPLIT_MASTER).write_text(body, encoding="utf-8")
+                problems = self.check(root, SPLIT_MASTER)
+                self.assertNotEqual(problems, [])
+                self.assertTrue(all(p.startswith(SPLIT_MASTER + ": ") for p in problems), problems)
+
+
 if __name__ == "__main__":
     unittest.main()

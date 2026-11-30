@@ -34,11 +34,11 @@ from data_dictionary_lib import (  # noqa: E402
 )
 
 FIXTURES = BIN / "testdata" / "data_dictionary"
-PG = ROOT / "sitmun-backend/src/main/resources/db/changelog/baseline/01-schema.postgresql.sql"
-ORA = ROOT / "sitmun-backend/src/main/resources/db/changelog/baseline/01-schema.oracle.sql"
+PG = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/01-schema.postgresql.sql"
+ORA = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/01-schema.oracle.sql"
 H2 = ROOT / "sitmun-backend/src/test/resources/db/changelog-test/01-schema.h2.sql"
-PG_SEED = ROOT / "sitmun-backend/src/main/resources/db/changelog/baseline/06-seed.postgresql.sql"
-ORA_SEED = ROOT / "sitmun-backend/src/main/resources/db/changelog/baseline/06-seed.oracle.sql"
+PG_SEED = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/06-seed.postgresql.sql"
+ORA_SEED = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/06-seed.oracle.sql"
 CSV = ROOT / "tools/seed-data/baseline/codelists.csv"
 
 
@@ -385,8 +385,8 @@ class DataDictionaryTest(unittest.TestCase):
             self.assertIn("stm_ltv_pkey", sql)
             self.assertIn("stm_ltr_literal_uk", sql)
 
-        pg_codes = _codelist_rows(ROOT / "sitmun-backend/src/main/resources/db/changelog/baseline/02-codelists.postgresql.sql")
-        ora_codes = _codelist_rows(ROOT / "sitmun-backend/src/main/resources/db/changelog/baseline/02-codelists.oracle.sql")
+        pg_codes = _codelist_rows(ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/02-codelists.postgresql.sql")
+        ora_codes = _codelist_rows(ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/02-codelists.oracle.sql")
         self.assertEqual(pg_codes, ora_codes)
 
 

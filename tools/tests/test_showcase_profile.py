@@ -23,7 +23,7 @@ CAMI_BASEMAP = PROFILE / "liquibase" / "changelog" / "03_showcase_cami_basemap.y
 CAMI_EXTENT = PROFILE / "liquibase" / "changelog" / "04_showcase_cami_extent.yaml"
 RELEASE_131 = PROFILE / "liquibase" / "releases" / "1.3.1.yaml"
 LEGEND_UPGRADE = (
-    ROOT / "sitmun-backend/src/main/resources/db/changelog/upgrade/1.2.9-to-1.3.0/07-legend-type.sql"
+    ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/from-1.2.9/07-legend-type.sql"
 )
 # CIME EPSG:25831 matrix, measured from the live WMTS view resolutions.
 CIME_ZOOM_6_RESOLUTION = 68.58832100644014

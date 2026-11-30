@@ -30,12 +30,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--postgres",
         type=Path,
-        default=root / "sitmun-backend/src/main/resources/db/changelog/baseline/01-schema.postgresql.sql",
+        default=root / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/01-schema.postgresql.sql",
     )
     parser.add_argument(
         "--oracle",
         type=Path,
-        default=root / "sitmun-backend/src/main/resources/db/changelog/baseline/01-schema.oracle.sql",
+        default=root / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/01-schema.oracle.sql",
     )
     parser.add_argument(
         "--codelists",

@@ -10,9 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = ROOT / "tools/seed-data/baseline"
-BASELINE = ROOT / "sitmun-backend/src/main/resources/db/changelog/baseline"
-HOP = ROOT / "sitmun-backend/src/main/resources/db/changelog/upgrade/1.2.9-to-1.3.0"
-CHANGELOG = ROOT / "sitmun-backend/src/main/resources/db/changelog/upgrade/db.changelog-upgrade.yaml"
+BASELINE = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline"
+HOP = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/from-1.2.9"
+CHANGELOG = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0.yaml"
 GENERATOR = ROOT / "tools/bin/generate_legacy_upgrade.py"
 
 PT_NAMES = {

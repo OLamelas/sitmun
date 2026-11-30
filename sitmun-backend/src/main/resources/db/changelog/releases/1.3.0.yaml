@@ -1,35 +1,4 @@
 databaseChangeLog:
-  - property:
-      name: upgrade.defaultLanguage
-      value: ""
-  - changeSet:
-      id: upgrade-version-check-postgresql
-      author: sitmun
-      dbms: postgresql
-      logicalFilePath: db/changelog/upgrade/00-version-check.postgresql.sql
-      changes:
-        - sqlFile:
-            path: 00-version-check.postgresql.sql
-            relativeToChangelogFile: true
-            splitStatements: false
-            stripComments: false
-  - changeSet:
-      id: upgrade-version-check-oracle
-      author: sitmun
-      dbms: oracle
-      logicalFilePath: db/changelog/upgrade/00-version-check.oracle.sql
-      changes:
-        - sqlFile:
-            path: 00-version-check.oracle.sql
-            relativeToChangelogFile: true
-            splitStatements: false
-            stripComments: false
-  - include:
-      file: 1.2.8-to-1.2.9/01-catch-up.postgresql.sql
-      relativeToChangelogFile: true
-  - include:
-      file: 1.2.8-to-1.2.9/01-catch-up.oracle.sql
-      relativeToChangelogFile: true
   - changeSet:
       id: upgrade-1.2.9-to-1.3.0-document-export-tasks-postgresql
       author: sitmun
@@ -42,7 +11,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/01-document-export-tasks.sql
+            path: 1.3.0/from-1.2.9/01-document-export-tasks.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -59,7 +28,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/01-document-export-tasks.sql
+            path: 1.3.0/from-1.2.9/01-document-export-tasks.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -77,7 +46,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/02-schema.postgresql.sql
+            path: 1.3.0/from-1.2.9/02-schema.postgresql.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -95,7 +64,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/02-schema.oracle.sql
+            path: 1.3.0/from-1.2.9/02-schema.oracle.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -139,7 +108,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/03-codelists.postgresql.sql
+            path: 1.3.0/from-1.2.9/03-codelists.postgresql.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -159,7 +128,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/03-codelists.oracle.sql
+            path: 1.3.0/from-1.2.9/03-codelists.oracle.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -176,7 +145,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/03b-portuguese-language.postgresql.sql
+            path: 1.3.0/from-1.2.9/03b-portuguese-language.postgresql.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -193,7 +162,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/03b-portuguese-language.oracle.sql
+            path: 1.3.0/from-1.2.9/03b-portuguese-language.oracle.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -214,7 +183,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/04-translations.postgresql.sql
+            path: 1.3.0/from-1.2.9/04-translations.postgresql.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -234,7 +203,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/04-translations.oracle.sql
+            path: 1.3.0/from-1.2.9/04-translations.oracle.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -253,7 +222,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/04b-literal-values.postgresql.sql
+            path: 1.3.0/from-1.2.9/04b-literal-values.postgresql.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -272,7 +241,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/04b-literal-values.oracle.sql
+            path: 1.3.0/from-1.2.9/04b-literal-values.oracle.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -289,7 +258,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/05-sequences.postgresql.sql
+            path: 1.3.0/from-1.2.9/05-sequences.postgresql.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -306,7 +275,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/05-sequences.oracle.sql
+            path: 1.3.0/from-1.2.9/05-sequences.oracle.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -323,7 +292,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/06-tree-node-type.sql
+            path: 1.3.0/from-1.2.9/06-tree-node-type.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -340,7 +309,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/06-tree-node-type.sql
+            path: 1.3.0/from-1.2.9/06-tree-node-type.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -358,7 +327,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/07-legend-type.sql
+            path: 1.3.0/from-1.2.9/07-legend-type.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -375,7 +344,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/07-legend-type.sql
+            path: 1.3.0/from-1.2.9/07-legend-type.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -393,7 +362,7 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM stm_language WHERE lan_shortname = 'pt-PT'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/08-portuguese-when-absent.postgresql.sql
+            path: 1.3.0/from-1.2.9/08-portuguese-when-absent.postgresql.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
@@ -411,8 +380,259 @@ databaseChangeLog:
             sql: SELECT COUNT(*) FROM stm_language WHERE lan_shortname = 'pt-PT'
       changes:
         - sqlFile:
-            path: 1.2.9-to-1.3.0/08-portuguese-when-absent.oracle.sql
+            path: 1.3.0/from-1.2.9/08-portuguese-when-absent.oracle.sql
             relativeToChangelogFile: true
             splitStatements: true
             stripComments: false
             endDelimiter: ";"
+  - changeSet:
+      id: baseline-schema-postgresql
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/01-schema.postgresql.sql
+      validCheckSum:
+        - 9:7ceba0f78e0784bbb7303093f2d1244e
+        - 9:6ae367f68653c24d210d6e4388737673
+      dbms: postgresql
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/01-schema.postgresql.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - changeSet:
+      id: baseline-schema-oracle
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/01-schema.oracle.sql
+      validCheckSum: 9:7df79db6fb568b71c4e962237809f7bd
+      dbms: oracle
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/01-schema.oracle.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - changeSet:
+      id: baseline-languages-postgresql
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/03-languages.postgresql.sql
+      validCheckSum: 9:3b411495ba2ca79578e04d00daac6bab
+      dbms: postgresql
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/03-languages.postgresql.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - changeSet:
+      id: baseline-languages-oracle
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/03-languages.oracle.sql
+      dbms: oracle
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/03-languages.oracle.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - changeSet:
+      id: baseline-codelists-postgresql
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/02-codelists.postgresql.sql
+      dbms: postgresql
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/02-codelists.postgresql.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - changeSet:
+      id: baseline-codelists-oracle
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/02-codelists.oracle.sql
+      dbms: oracle
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/02-codelists.oracle.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - changeSet:
+      id: baseline-seed-postgresql
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/06-seed.postgresql.sql
+      validCheckSum:
+        - 9:7d1bee163dec1d68f43561c899ecb74c
+        - 9:9ce86585e248e8398cc8b8c9d17e2c3c
+        - 9:480affced94f3b2ebcff7fb48a49efbd
+      dbms: postgresql
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/06-seed.postgresql.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: "--end"
+  - changeSet:
+      id: baseline-seed-oracle
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/06-seed.oracle.sql
+      validCheckSum:
+        - 9:6a2237c6f8c57e878734dfb8f633e31f
+        - 9:30e9348f5345cd62fa61ba6b921dc2ba
+        - 9:75aa37c876aa841f4046b05ae4ee0f19
+      dbms: oracle
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/06-seed.oracle.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: "--end"
+  - changeSet:
+      id: baseline-translations
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/04-translations.sql
+      validCheckSum:
+        - 9:e0c99cd586703c2d58b101c2ade4d44f
+        - 9:9e982e59c4e3f69f0df7699eaded7024
+        - 9:024079f94e3617d595b0093845c18443
+      preConditions:
+        - onFail: MARK_RAN
+        - or:
+            - dbms:
+                type: h2
+            - and:
+                - dbms:
+                    type: postgresql
+                - sqlCheck:
+                    expectedResult: "0"
+                    sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
+            - and:
+                - dbms:
+                    type: oracle
+                - sqlCheck:
+                    expectedResult: "0"
+                    sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/04-translations.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - changeSet:
+      id: baseline-sequence-counters-postgresql
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/05-sequence-counters.postgresql.sql
+      dbms: postgresql
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.postgresql.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/05-sequence-counters.postgresql.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - changeSet:
+      id: baseline-sequence-counters-oracle
+      author: sitmun
+      logicalFilePath: db/changelog/baseline/05-sequence-counters.oracle.sql
+      dbms: oracle
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
+      changes:
+        - sqlFile:
+            path: 1.3.0/baseline/05-sequence-counters.oracle.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - include:
+      file: 1.3.0/service-check-observed-timestamptz.oracle.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 1.3.0/service-check-observed-timestamptz.postgresql.sql
+      relativeToChangelogFile: true
+  - changeSet:
+      id: sitmun-admin-password-null-postgresql
+      author: sitmun
+      dbms: postgresql,h2
+      logicalFilePath: db/changelog/setup-language-configured.postgresql.sql
+      validCheckSum: 9:c110b5892ec3422b7f23feb4a563ede8
+      changes:
+        - sqlFile:
+            path: 1.3.0/setup-language-configured.postgresql.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - changeSet:
+      id: sitmun-admin-password-null-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: db/changelog/setup-language-configured.oracle.sql
+      validCheckSum: 9:d76ee49c03327dda551badccda71d9ae
+      changes:
+        - sqlFile:
+            path: 1.3.0/setup-language-configured.oracle.sql
+            relativeToChangelogFile: true
+            splitStatements: true
+            stripComments: false
+            endDelimiter: ";"
+  - include:
+      file: 1.3.0/literal-translation-value-pkey.postgresql.sql
+      relativeToChangelogFile: true
+  # The 1.3.1 #403 restore changesets carry runOrder: first, so they run before the upgrade path.

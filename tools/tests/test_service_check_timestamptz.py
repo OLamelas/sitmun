@@ -8,8 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CHANGELOG = ROOT / "sitmun-backend/src/main/resources/db/changelog"
-POSTGRES = CHANGELOG / "service-check-observed-timestamptz.postgresql.sql"
-MASTER = CHANGELOG / "db.changelog-master.yaml"
+POSTGRES = CHANGELOG / "releases/1.3.0/service-check-observed-timestamptz.postgresql.sql"
+MASTER = CHANGELOG / "releases/1.3.0.yaml"
 
 
 class ServiceCheckTimestamptzTest(unittest.TestCase):

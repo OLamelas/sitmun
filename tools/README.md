@@ -199,8 +199,8 @@ A column `type` is `string`, `integer`, `boolean`, `decimal`, `timestamp`, `inst
 
 ```bash
 python3 tools/bin/check_data_dictionary.py \
-  --sql sitmun-backend/src/main/resources/db/changelog/baseline/01-schema.postgresql.sql \
-  --sql sitmun-backend/src/main/resources/db/changelog/baseline/01-schema.oracle.sql \
+  --sql sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/01-schema.postgresql.sql \
+  --sql sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/01-schema.oracle.sql \
   --sql sitmun-backend/src/test/resources/db/changelog-test/01-schema.h2.sql
 node tools/bin/check_data_dictionary_clients.mjs --app sitmun-admin
 node tools/bin/check_data_dictionary_clients.mjs --app sitmun-viewer

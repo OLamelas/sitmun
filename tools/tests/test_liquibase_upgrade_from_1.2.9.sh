@@ -50,6 +50,17 @@ BACKEND_PID=""
 # backend port 9011, so an overlap replaces the other run's database.
 LOCK="${SITMUN_UPGRADE_LOCK:-/tmp/sitmun-upgrade-harness.lock}"
 
+# The Liquibase CLI runs in this machine's Docker. When the database is in Colima,
+# an emulated JVM there is several times slower, so the CLI reaches it through the
+# published port instead of the container network.
+if [[ "${DOCKER[0]}" == "colima" ]]; then
+  LIQUIBASE=(docker run --rm --add-host=host.docker.internal:host-gateway)
+  DB_ADDRESS="host.docker.internal:${PORT}"
+else
+  LIQUIBASE=(docker run --rm --network "$NETWORK")
+  DB_ADDRESS="${CONTAINER}:$([[ "$KIND" == "postgres" ]] && echo 5432 || echo 1521)"
+fi
+
 container_rm() { "${DOCKER[@]}" rm -f "$CONTAINER" >/dev/null 2>&1 || true; }
 network_rm() { "${DOCKER[@]}" network rm "$NETWORK" >/dev/null 2>&1 || true; }
 stop_backend() {
@@ -128,14 +139,14 @@ apply_tag() {
   fi
   local url
   if [[ "$KIND" == "postgres" ]]; then
-    url="jdbc:postgresql://${CONTAINER}:5432/sitmun3"
+    url="jdbc:postgresql://${DB_ADDRESS}/sitmun3"
   elif [[ "$KIND" == "oracle11" ]]; then
-    url="jdbc:oracle:thin:@//${CONTAINER}:1521/XE"
+    url="jdbc:oracle:thin:@//${DB_ADDRESS}/XE"
   else
-    url="jdbc:oracle:thin:@//${CONTAINER}:1521/sitmun3"
+    url="jdbc:oracle:thin:@//${DB_ADDRESS}/sitmun3"
   fi
   echo "── Liquibase $version: $tag ──"
-  local lb=( "${DOCKER[@]}" run --rm --network "$NETWORK" )
+  local lb=( "${LIQUIBASE[@]}" )
   if [[ "$KIND" == "oracle11" ]]; then
     lb+=(-e "JAVA_TOOL_OPTIONS=-Doracle.jdbc.timezoneAsRegion=false")
   fi
@@ -816,11 +827,11 @@ echo "── $ENGINE: liquibase validate ──"
 if [[ "$KIND" == "postgres" ]]; then
   VALIDATE_URL="jdbc:postgresql://${CONTAINER}:5432/sitmun3"
 elif [[ "$KIND" == "oracle11" ]]; then
-  VALIDATE_URL="jdbc:oracle:thin:@//${CONTAINER}:1521/XE"
+  VALIDATE_URL="jdbc:oracle:thin:@//${DB_ADDRESS}/XE"
 else
-  VALIDATE_URL="jdbc:oracle:thin:@//${CONTAINER}:1521/sitmun3"
+  VALIDATE_URL="jdbc:oracle:thin:@//${DB_ADDRESS}/sitmun3"
 fi
-validate_cmd=( "${DOCKER[@]}" run --rm --network "$NETWORK" )
+validate_cmd=( "${LIQUIBASE[@]}" )
 if [[ "$KIND" == "oracle11" ]]; then
   validate_cmd+=(-e "JAVA_TOOL_OPTIONS=-Doracle.jdbc.timezoneAsRegion=false")
 fi

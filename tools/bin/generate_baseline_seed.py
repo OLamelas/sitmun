@@ -15,7 +15,7 @@ import fill_vacant
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = ROOT / "tools" / "seed-data" / "baseline"
-BASELINE = ROOT / "sitmun-backend" / "src" / "main" / "resources" / "db" / "changelog" / "baseline"
+BASELINE = ROOT / "sitmun-backend" / "src" / "main" / "resources" / "db" / "changelog" / "releases" / "1.3.0" / "baseline"
 
 
 def sql_string(value):

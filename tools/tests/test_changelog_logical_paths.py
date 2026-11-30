@@ -5,7 +5,11 @@ Every shipped changeset pins its logicalFilePath (#404). In every Liquibase
 tree, changes after 1.3.0 live in `releases/<version>.yaml`: inline changesets
 that pin `master.xml`, have author `sitmun`, and an id
 `<version>-<issue>-<topic>[-<dbms>]` unique across the trees. The SQL is inline:
-a version file calls no file, and `releases/` holds no folder.
+a version file calls no file and has no folder.
+
+The shipped 1.2.9 and 1.3.0 files predate that policy. They keep their ids,
+their own logical paths and their SQL files, which sit in `releases/<version>/`
+and are all called.
 
 A version file is read by a strict reader: anything it does not recognise
 fails the test instead of being skipped.
@@ -30,6 +34,8 @@ TREES = (
     ROOT / "profiles/oracle/liquibase",
 )
 RELEASE_PATH = "master.xml"
+# The first version written under the policy. Earlier version files were moved as they shipped.
+POLICY_FROM = (1, 3, 1)
 VERSION = r"\d+\.\d+\.\d+"
 VERSION_FILE = re.compile(rf"^({VERSION})\.yaml$")
 TOPIC = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -144,6 +150,21 @@ def shown(path: Path) -> str:
     return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else path.as_posix()
 
 
+def predates_policy(version: str) -> bool:
+    return tuple(int(part) for part in version.split(".")) < POLICY_FROM
+
+
+def moved_release_problems(releases: Path, path: Path, version: str) -> list[str]:
+    """A version file from before the policy: every file it names is in its folder, and the folder holds nothing else."""
+    named = {_scalar(m.group(1)) for line in path.read_text(encoding="utf-8").splitlines() if (m := REFERENCE.match(line))}
+    problems = [f"names {n}, which is not in releases/{version}/" for n in sorted(named) if not n.startswith(f"{version}/")]
+    problems += [f"names {n}, which does not exist" for n in sorted(named) if not (releases / n).is_file()]
+    folder = releases / version
+    kept = {p.relative_to(releases).as_posix() for p in folder.rglob("*") if p.is_file()} if folder.is_dir() else set()
+    problems += [f"{n} is in the folder and not named" for n in sorted(kept - named)]
+    return problems
+
+
 def version_files(tree: Path) -> list[Path]:
     releases = tree / "releases"
     return sorted(p for p in releases.glob("*.yaml")) if releases.is_dir() else []
@@ -173,6 +194,9 @@ def release_tree_problems(tree: Path) -> list[str]:
         if not match:
             continue
         version = match.group(1)
+        if predates_policy(version):
+            problems += [f"{rel}/releases/{path.name}: {p}" for p in moved_release_problems(releases, path, version)]
+            continue
         found, references, read = read_version_file(path.read_text(encoding="utf-8"))
         problems += [f"{rel}/releases/{path.name}: {p}" for p in read]
         problems += [
@@ -185,7 +209,7 @@ def release_tree_problems(tree: Path) -> list[str]:
     problems += [
         f"{rel}/releases/{p.relative_to(releases).as_posix()}: no releases/<version>/ folder; write the SQL inline"
         for p in sorted(releases.rglob("*"))
-        if p.is_file() and p.parent != releases
+        if p.is_file() and p.parent != releases and not predates_policy(p.relative_to(releases).parts[0])
     ]
     return problems
 
@@ -287,6 +311,32 @@ class LogicalPathTest(unittest.TestCase):
                 for want, got in zip(expected, problems):
                     self.assertIn(want, got)
 
+    def test_a_version_file_from_before_the_policy_keeps_its_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            tree = Path(directory)
+            (tree / "releases/1.3.0/baseline").mkdir(parents=True)
+            (tree / "master.xml").write_text('<include file="releases/1.3.0.yaml"/>\n', encoding="utf-8")
+            (tree / "releases/1.3.0/baseline/01.sql").write_text("SELECT 1;\n", encoding="utf-8")
+            (tree / "releases/1.3.0/loose.sql").write_text("--changeset sitmun:a logicalFilePath:master.xml\n", encoding="utf-8")
+            version = tree / "releases/1.3.0.yaml"
+            body = (
+                "databaseChangeLog:\n"
+                "  - changeSet:\n"
+                "      id: baseline-schema\n"
+                "      author: sitmun\n"
+                "      logicalFilePath: db/changelog/baseline/01.sql\n"
+                "      changes:\n"
+                "        - sqlFile:\n"
+                "            path: 1.3.0/baseline/01.sql\n"
+            )
+            include = "  - include:\n      file: 1.3.0/loose.sql\n"
+            version.write_text(body + include, encoding="utf-8")
+            self.assertEqual([], release_tree_problems(tree))
+            version.write_text(body, encoding="utf-8")
+            self.assertEqual(1, len(release_tree_problems(tree)))
+            version.write_text(body + include.replace("1.3.0/loose.sql", "../loose.sql"), encoding="utf-8")
+            self.assertEqual(3, len(release_tree_problems(tree)))
+
     def test_every_shipped_changeset_names_its_logical_path(self) -> None:
         missing = [
             f"{p.relative_to(CHANGELOG)}: {c.id}"
@@ -305,7 +355,7 @@ class LogicalPathTest(unittest.TestCase):
         seen: dict[str, list[str]] = {}
         releases: set[str] = set()
         for tree in TREES:
-            in_releases = set(version_files(tree))
+            in_releases = {p for p in version_files(tree) if not predates_policy(p.stem)}
             for path in sorted(p for p in tree.rglob("*") if p.is_file()):
                 found = read_version_file(path.read_text(encoding="utf-8"))[0] if path in in_releases else changesets(path)
                 for c in found:

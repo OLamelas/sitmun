@@ -11,8 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = ROOT / "tools" / "bin" / "generate_legacy_upgrade.py"
-UPGRADE = ROOT / "sitmun-backend/src/main/resources/db/changelog/upgrade"
-HOP = UPGRADE / "1.2.9-to-1.3.0"
+RELEASES = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases"
+UPGRADE = RELEASES / "1.2.9"
+HOP = RELEASES / "1.3.0/from-1.2.9"
 
 
 def changelog_db() -> sqlite3.Connection:
@@ -269,7 +270,7 @@ class VersionCheckGeneratorTest(unittest.TestCase):
         generator = load_generator()
         for dialect in ("postgresql", "oracle"):
             generated = generator.catch_up(dialect)
-            shipped = (UPGRADE / "1.2.8-to-1.2.9" / f"01-catch-up.{dialect}.sql").read_text()
+            shipped = (UPGRADE / f"01-catch-up.{dialect}.sql").read_text()
             self.assertEqual(generated, shipped)
             self.assertNotIn("22c_document_export", generated)
             self.assertIn("STM_LOG orphan count", generated)
@@ -282,8 +283,8 @@ class VersionCheckGeneratorTest(unittest.TestCase):
                 self.assertIn("pk_on_id <> 1", generated)
 
     def test_oracle_tree_node_active_is_set_only_when_nullable(self) -> None:
-        schema = (UPGRADE / "1.2.9-to-1.3.0" / "02-schema.oracle.sql").read_text()
-        upgrade = (UPGRADE / "db.changelog-upgrade.yaml").read_text()
+        schema = (RELEASES / "1.3.0/from-1.2.9" / "02-schema.oracle.sql").read_text()
+        upgrade = (RELEASES / "1.3.0.yaml").read_text()
         self.assertNotIn("MODIFY (tno_active", schema)
         self.assertIn("upgrade-1.2.9-to-1.3.0-tno-active-oracle", upgrade)
         self.assertIn("column_name = 'TNO_ACTIVE'", upgrade)

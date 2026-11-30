@@ -134,7 +134,7 @@ jobs:
       - name: Run admin end-to-end on the upgraded database
         env:
           CI: "true"
-          SITMUN_E2E_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:54360/sitmun3
+          SITMUN_E2E_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:25460/sitmun3
           SITMUN_E2E_DATASOURCE_USERNAME: sitmun3
           SITMUN_E2E_DATASOURCE_PASSWORD: sitmun3
         run: pnpm run e2e

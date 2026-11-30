@@ -21,8 +21,8 @@ ok() { echo "  ✓ $*"; PASS=$((PASS + 1)); }
 fail() { echo "  ✗ $*"; FAIL=$((FAIL + 1)); }
 
 case "$ENGINE" in
-  postgres-12) IMAGE=postgres:12-alpine; PORT=54362; KIND=postgres; PROFILE=postgres ;;
-  postgres-16) IMAGE=postgres:16-alpine; PORT=54363; KIND=postgres; PROFILE=postgres ;;
+  postgres-12) IMAGE=postgres:12-alpine; PORT=25462; KIND=postgres; PROFILE=postgres ;;
+  postgres-16) IMAGE=postgres:16-alpine; PORT=25463; KIND=postgres; PROFILE=postgres ;;
   oracle-23) IMAGE=gvenzl/oracle-free:23-slim; PORT=15233; KIND=oracle; PROFILE=oracle ;;
   *) echo "unknown engine $ENGINE" >&2; exit 2 ;;
 esac

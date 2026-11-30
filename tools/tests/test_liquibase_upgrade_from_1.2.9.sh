@@ -26,8 +26,8 @@ ok() { echo "  ✓ $*"; PASS=$((PASS + 1)); }
 fail() { echo "  ✗ $*"; FAIL=$((FAIL + 1)); }
 
 case "$ENGINE" in
-  postgres-16) IMAGE=postgres:16-alpine; PORT=54360; KIND=postgres; LIQUIBASE_PROFILE=postgres; SPRING_PROFILE=postgres; MASTER="$REPO_ROOT/profiles/postgres/liquibase/master.xml" ;;
-  postgres-12) IMAGE=postgres:12-alpine; PORT=54361; KIND=postgres; LIQUIBASE_PROFILE=postgres; SPRING_PROFILE=postgres; MASTER="$REPO_ROOT/profiles/postgres/liquibase/master.xml" ;;
+  postgres-16) IMAGE=postgres:16-alpine; PORT=25460; KIND=postgres; LIQUIBASE_PROFILE=postgres; SPRING_PROFILE=postgres; MASTER="$REPO_ROOT/profiles/postgres/liquibase/master.xml" ;;
+  postgres-12) IMAGE=postgres:12-alpine; PORT=25461; KIND=postgres; LIQUIBASE_PROFILE=postgres; SPRING_PROFILE=postgres; MASTER="$REPO_ROOT/profiles/postgres/liquibase/master.xml" ;;
   oracle-23) IMAGE=gvenzl/oracle-free:23-slim; PORT=15230; KIND=oracle; LIQUIBASE_PROFILE=oracle; SPRING_PROFILE=oracle; MASTER="$REPO_ROOT/profiles/oracle/liquibase/master.xml" ;;
   oracle-21) IMAGE=gvenzl/oracle-xe:21-slim; PORT=15231; KIND=oracle; LIQUIBASE_PROFILE=oracle; SPRING_PROFILE=oracle; MASTER="$REPO_ROOT/profiles/oracle/liquibase/master.xml" ;;
   oracle-11) IMAGE=gvenzl/oracle-xe:11; PORT=15232; KIND=oracle11; LIQUIBASE_PROFILE=oracle; SPRING_PROFILE=oracle-11; MASTER="$REPO_ROOT/profiles/oracle/liquibase/master.xml" ;;

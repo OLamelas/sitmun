@@ -544,3 +544,72 @@ databaseChangeLog:
                 END LOOP;
               END
               $$;
+  - changeSet:
+      id: 1.3.1-log-keeps-deleted-references-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              DO $$
+              DECLARE
+                key record;
+              BEGIN
+                FOR key IN SELECT conname FROM pg_constraint WHERE conrelid = 'stm_log'::regclass AND contype = 'f' LOOP
+                  EXECUTE format('ALTER TABLE stm_log DROP CONSTRAINT %I', key.conname);
+                END LOOP;
+              END $$;
+  - changeSet:
+      id: 1.3.1-log-keeps-deleted-references-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              BEGIN
+                FOR key IN (SELECT constraint_name FROM user_constraints WHERE table_name = 'STM_LOG' AND constraint_type = 'R') LOOP
+                  EXECUTE IMMEDIATE 'ALTER TABLE stm_log DROP CONSTRAINT "' || key.constraint_name || '"';
+                END LOOP;
+              END;
+  - changeSet:
+      id: 1.3.1-tree-node-task-id-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM user_tab_columns WHERE table_name = 'STM_TREE_NOD' AND column_name = 'TNO_TASKID' AND NVL(data_precision, 38) > 10"
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              DECLARE
+                key_name VARCHAR2(128);
+                key_rule VARCHAR2(20);
+              BEGIN
+                EXECUTE IMMEDIATE 'ALTER TABLE stm_tree_nod ADD (tno_taskid_10 NUMBER(10, 0))';
+                EXECUTE IMMEDIATE 'UPDATE stm_tree_nod SET tno_taskid_10 = tno_taskid';
+                FOR key IN (SELECT c.constraint_name, c.delete_rule FROM user_constraints c
+                            JOIN user_cons_columns k ON k.constraint_name = c.constraint_name
+                            WHERE c.table_name = 'STM_TREE_NOD' AND c.constraint_type = 'R' AND k.column_name = 'TNO_TASKID') LOOP
+                  key_name := key.constraint_name;
+                  key_rule := key.delete_rule;
+                  EXECUTE IMMEDIATE 'ALTER TABLE stm_tree_nod DROP CONSTRAINT "' || key_name || '"';
+                END LOOP;
+                EXECUTE IMMEDIATE 'ALTER TABLE stm_tree_nod DROP COLUMN tno_taskid';
+                EXECUTE IMMEDIATE 'ALTER TABLE stm_tree_nod RENAME COLUMN tno_taskid_10 TO tno_taskid';
+                IF key_name IS NOT NULL THEN
+                  EXECUTE IMMEDIATE 'ALTER TABLE stm_tree_nod ADD CONSTRAINT "' || key_name || '" FOREIGN KEY (tno_taskid) REFERENCES stm_task'
+                    || CASE key_rule WHEN 'CASCADE' THEN ' ON DELETE CASCADE' WHEN 'SET NULL' THEN ' ON DELETE SET NULL' END;
+                END IF;
+              END;

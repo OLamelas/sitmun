@@ -711,5 +711,48 @@ class MovedLayoutGateTest(unittest.TestCase):
                 self.assertTrue(all(p.startswith(SPLIT_MASTER + ": ") for p in problems), problems)
 
 
+class RewrittenChangesetGateTest(unittest.TestCase):
+    """A released changeset may be rewritten only when it is listed and keeps its released checksum."""
+
+    BEFORE = "--liquibase formatted sql\n--changeset sitmun:a dbms:postgresql\nSELECT 1;\n--changeset sitmun:b dbms:postgresql\nSELECT 2;\n"
+    PIN = "--validCheckSum: 9:372c7294b1351a4b7eb059064432aab4\n"
+
+    def after(self, a: str = "SELECT 1;\n", b: str = "SELECT 2;\n") -> str:
+        return (
+            "--liquibase formatted sql\n--changeset sitmun:a dbms:postgresql logicalFilePath:master.xml\n"
+            f"{a}--changeset sitmun:b dbms:postgresql logicalFilePath:master.xml\n{b}"
+        )
+
+    def test_the_master_xml_pin_alone_is_not_a_rewrite(self) -> None:
+        self.assertEqual(cci.rewrite_violations(self.BEFORE, self.after(), ()), [])
+
+    def test_a_listed_changeset_with_its_released_checksum_passes(self) -> None:
+        self.assertEqual(cci.rewrite_violations(self.BEFORE, self.after(b=self.PIN + "SELECT 3;\n"), ("b",)), [])
+
+    def test_a_listed_changeset_without_its_released_checksum_fails(self) -> None:
+        self.assertEqual(
+            cci.rewrite_violations(self.BEFORE, self.after(b="SELECT 3;\n"), ("b",)),
+            ["changeset b changed without a --validCheckSum line for its released checksum"],
+        )
+
+    def test_an_unlisted_changeset_fails_even_with_a_checksum(self) -> None:
+        self.assertEqual(
+            cci.rewrite_violations(self.BEFORE, self.after(a=self.PIN + "SELECT 9;\n"), ("b",)),
+            ["changeset a changed and is not listed in REWRITTEN"],
+        )
+
+    def test_removing_or_adding_a_changeset_fails(self) -> None:
+        gone = "--liquibase formatted sql\n--changeset sitmun:a dbms:postgresql\nSELECT 1;\n--changeset sitmun:c\nSELECT 3;\n"
+        self.assertEqual(
+            cci.rewrite_violations(self.BEFORE, gone, ("b",)), ["changeset b was removed", "changeset c was added"]
+        )
+
+    def test_the_shipped_rewrites_keep_their_released_checksums(self) -> None:
+        for path, names in cci.REWRITTEN.items():
+            text = (Path(__file__).resolve().parents[2] / path).read_text(encoding="utf-8")
+            for name in names:
+                self.assertRegex(cci.sql_blocks(text)[name], r"(?m)^--validCheckSum: 9:[0-9a-f]{32}$", name)
+
+
 if __name__ == "__main__":
     unittest.main()

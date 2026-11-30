@@ -1,6 +1,12 @@
 databaseChangeLog:
   # One entry per version, oldest first. See docs/database-changelogs.md.
   - include:
+      file: releases/1.2.2.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: releases/1.2.8.yaml
+      relativeToChangelogFile: true
+  - include:
       file: releases/1.2.9.yaml
       relativeToChangelogFile: true
   - include:

@@ -273,7 +273,10 @@ class VersionCheckGeneratorTest(unittest.TestCase):
             shipped = (UPGRADE / f"01-catch-up.{dialect}.sql").read_text()
             self.assertEqual(generated, shipped)
             self.assertNotIn("22c_document_export", generated)
-            self.assertIn("STM_LOG orphan count", generated)
+            # 1.3.1 took the STM_LOG foreign keys and their refusal out of step 21, under its released checksum.
+            self.assertNotIn("STM_LOG orphan count", generated)
+            self.assertNotIn("stm_log_fk_", generated.lower())
+            self.assertIn(f"--validCheckSum: {generator.STEP_21_RELEASED[dialect]}\n", generated)
             self.assertIn("Exportar PDF A3 Vertical", generated)
             self.assertEqual(generated.count("INSERT INTO stm_task"), 6)
             self.assertIn("expectedResult:0", generated)

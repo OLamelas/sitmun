@@ -1,0 +1,76 @@
+table,name,definition
+stm_app_bckg,stm_abc_fk_app,FOREIGN KEY (abc_appid) REFERENCES stm_app ON DELETE CASCADE
+stm_app_bckg,stm_abc_fk_fon,FOREIGN KEY (abc_backid) REFERENCES stm_backgrd ON DELETE CASCADE
+stm_app_bckg,stm_abc_uk,"UNIQUE (abc_appid, abc_backid)"
+stm_app_rol,stm_aro_fk_app,FOREIGN KEY (aro_appid) REFERENCES stm_app ON DELETE CASCADE
+stm_app_rol,stm_aro_fk_rol,FOREIGN KEY (aro_roleid) REFERENCES stm_role ON DELETE CASCADE
+stm_app_ter,stm_ate_fk_app,FOREIGN KEY (ate_appid) REFERENCES stm_app ON DELETE CASCADE
+stm_app_ter,stm_ate_fk_ter,FOREIGN KEY (ate_terid) REFERENCES stm_territory ON DELETE CASCADE
+stm_app_ter,stm_apt_uk,"UNIQUE (ate_appid, ate_terid)"
+stm_app_tree,stm_atr_fk_app,FOREIGN KEY (atr_appid) REFERENCES stm_app ON DELETE CASCADE
+stm_app_tree,stm_atr_fk_tre,FOREIGN KEY (atr_treeid) REFERENCES stm_tree ON DELETE CASCADE
+stm_app,stm_app_fk_use,FOREIGN KEY (app_creatorid) REFERENCES stm_user
+stm_app,stm_app_fk_ggi,FOREIGN KEY (app_ggiid) REFERENCES stm_grp_gi
+stm_avail_gi,stm_agi_fk_geo,FOREIGN KEY (agi_giid) REFERENCES stm_geoinfo ON DELETE CASCADE
+stm_avail_gi,stm_agi_fk_ter,FOREIGN KEY (agi_terid) REFERENCES stm_territory ON DELETE CASCADE
+stm_avail_gi,stm_agi_uk,"UNIQUE (agi_terid, agi_giid)"
+stm_avail_tsk,stm_ats_fk_tas,FOREIGN KEY (ats_taskid) REFERENCES stm_task ON DELETE CASCADE
+stm_avail_tsk,stm_ats_fk_ter,FOREIGN KEY (ats_terid) REFERENCES stm_territory ON DELETE CASCADE
+stm_avail_tsk,stm_ats_uk,"UNIQUE (ats_terid, ats_taskid)"
+stm_backgrd,stm_bac_fk_ggi,FOREIGN KEY (bac_ggiid) REFERENCES stm_grp_gi
+stm_codelist,stm_cod_uk,"UNIQUE (cod_list, cod_value)"
+stm_comment,stm_com_fk_app,FOREIGN KEY (com_appid) REFERENCES stm_app ON DELETE CASCADE
+stm_comment,stm_com_fk_use,FOREIGN KEY (com_userid) REFERENCES stm_user ON DELETE CASCADE
+stm_conf,stm_conf_name_uk,UNIQUE (cnf_name)
+stm_fil_gi,stm_fgi_fk_geo,FOREIGN KEY (fgi_giid) REFERENCES stm_geoinfo ON DELETE CASCADE
+stm_fil_gi,stm_fgi_fk_tet,FOREIGN KEY (fgi_typid) REFERENCES stm_ter_typ
+stm_geoinfo,stm_geo_fk_con,FOREIGN KEY (geo_connid) REFERENCES stm_connect
+stm_geoinfo,stm_geo_fk_ser,FOREIGN KEY (geo_serid) REFERENCES stm_service
+stm_geoinfo,stm_geo_fk_sersel,FOREIGN KEY (geo_serselid) REFERENCES stm_service
+stm_geoinfo,stm_geo_fk_sgi,FOREIGN KEY (geo_styid) REFERENCES stm_sty_gi
+stm_ggi_gi,stm_ggg_fk_ggi,FOREIGN KEY (ggg_ggiid) REFERENCES stm_grp_gi ON DELETE CASCADE
+stm_ggi_gi,stm_ggg_fk_geo,FOREIGN KEY (ggg_giid) REFERENCES stm_geoinfo ON DELETE CASCADE
+stm_grp_ter,stm_gte_fk_ter,FOREIGN KEY (gte_terid) REFERENCES stm_territory ON DELETE CASCADE
+stm_grp_ter,stm_gte_fk_term,FOREIGN KEY (gte_termid) REFERENCES stm_territory ON DELETE CASCADE
+stm_gter_typ,stm_gtt_name_uk,UNIQUE (gtt_name)
+stm_language,stm_lan_uk,UNIQUE (lan_shortname)
+stm_par_app,stm_pap_fk_app,FOREIGN KEY (pap_appid) REFERENCES stm_app ON DELETE CASCADE
+stm_par_gi,stm_pgi_fk_geo,FOREIGN KEY (pgi_giid) REFERENCES stm_geoinfo ON DELETE CASCADE
+stm_par_ser,stm_pse_fk_ser,FOREIGN KEY (pse_serid) REFERENCES stm_service ON DELETE CASCADE
+stm_par_sgi,stm_psg_fk_geo,FOREIGN KEY (psg_giid) REFERENCES stm_geoinfo ON DELETE CASCADE
+stm_post,stm_pos_fk_ter,FOREIGN KEY (pos_terid) REFERENCES stm_territory ON DELETE CASCADE
+stm_post,stm_pos_fk_use,FOREIGN KEY (pos_userid) REFERENCES stm_user ON DELETE CASCADE
+stm_rol_ggi,stm_rgg_fk_ggi,FOREIGN KEY (rgg_ggiid) REFERENCES stm_grp_gi
+stm_rol_ggi,stm_rgg_fk_rol,FOREIGN KEY (rgg_roleid) REFERENCES stm_role
+stm_rol_tsk,stm_rts_fk_rol,FOREIGN KEY (rts_roleid) REFERENCES stm_role
+stm_rol_tsk,stm_rts_fk_tas,FOREIGN KEY (rts_taskid) REFERENCES stm_task
+stm_role,stm_rol_name_pk,UNIQUE (rol_name)
+stm_sty_gi,stm_sgi_fk_geo,FOREIGN KEY (sgi_giid) REFERENCES stm_geoinfo
+stm_taskrel,stm_tar_fk_tas,FOREIGN KEY (tar_taskid) REFERENCES stm_task ON DELETE CASCADE
+stm_taskrel,stm_tar_fk_tas_rel,FOREIGN KEY (tar_taskrelid) REFERENCES stm_task
+stm_task,stm_tas_fk_con,FOREIGN KEY (tas_connid) REFERENCES stm_connect
+stm_task,stm_tas_fk_geo,FOREIGN KEY (tas_giid) REFERENCES stm_geoinfo
+stm_task,stm_tas_fk_gts,FOREIGN KEY (tas_gtaskid) REFERENCES stm_grp_tsk
+stm_task,stm_tas_fk_ser,FOREIGN KEY (tas_serid) REFERENCES stm_service
+stm_task,stm_tas_fk_tty,FOREIGN KEY (tas_ttaskid) REFERENCES stm_tsk_typ
+stm_task,stm_tas_fk_tui,FOREIGN KEY (tas_tuiid) REFERENCES stm_tsk_ui
+stm_ter_typ,stm_tet_name_uk,UNIQUE (tet_name)
+stm_territory,stm_ter_fk_gtt,FOREIGN KEY (ter_gtypid) REFERENCES stm_gter_typ
+stm_territory,stm_ter_fk_tet,FOREIGN KEY (ter_typid) REFERENCES stm_ter_typ
+stm_territory,stm_ter_name_uk,UNIQUE (ter_name)
+stm_token_user,stm_tus_uk,UNIQUE (user_id)
+stm_translation,stm_tra_fk_lan,FOREIGN KEY (tra_lanid) REFERENCES stm_language
+stm_translation,stm_tra_uk,"UNIQUE (tra_eleid, tra_column, tra_lanid)"
+stm_tree_nod,stm_tno_fk_geo,FOREIGN KEY (tno_giid) REFERENCES stm_geoinfo
+stm_tree_nod,stm_tno_fk_tno,FOREIGN KEY (tno_parentid) REFERENCES stm_tree_nod
+stm_tree_nod,stm_tno_fk_tas,FOREIGN KEY (tno_taskid) REFERENCES stm_task
+stm_tree_nod,stm_tno_fk_tre,FOREIGN KEY (tno_treeid) REFERENCES stm_tree ON DELETE CASCADE
+stm_tree_rol,stm_tro_fk_rol,FOREIGN KEY (tro_roleid) REFERENCES stm_role ON DELETE CASCADE
+stm_tree_rol,stm_tro_fk_tre,FOREIGN KEY (tro_treeid) REFERENCES stm_tree ON DELETE CASCADE
+stm_tree,stm_tre_fk_use,FOREIGN KEY (tre_userid) REFERENCES stm_user
+stm_tsk_typ,stm_tty_fk_tty,FOREIGN KEY (tty_parentid) REFERENCES stm_tsk_typ ON DELETE CASCADE
+stm_user,stm_use_name_uk,UNIQUE (use_user)
+stm_usr_conf,stm_uco_fk_rol,FOREIGN KEY (uco_roleid) REFERENCES stm_role ON DELETE CASCADE
+stm_usr_conf,stm_uco_fk_ter,FOREIGN KEY (uco_terid) REFERENCES stm_territory ON DELETE CASCADE
+stm_usr_conf,stm_uco_fk_use,FOREIGN KEY (uco_userid) REFERENCES stm_user ON DELETE CASCADE
+stm_usr_conf,stm_uco_uk,"UNIQUE (uco_userid, uco_terid, uco_roleid, uco_rolem)"

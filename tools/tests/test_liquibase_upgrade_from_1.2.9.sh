@@ -12,8 +12,6 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TAG_129="legacy/sitmun-application-stack/sitmun-application-stack/${SOURCE}"
 TAG_127="legacy/sitmun-application-stack/sitmun-application-stack/1.2.7"
 TAG_123="legacy/sitmun-application-stack/sitmun-application-stack/1.2.3"
-PRESTEP_COUNT="$REPO_ROOT/docs/upgrade/sql/1.2.9-translation-ids.count.oracle.sql"
-PRESTEP="$REPO_ROOT/docs/upgrade/sql/1.2.9-translation-ids.renumber.oracle.sql"
 MASTER="$REPO_ROOT/profiles/postgres/liquibase/master.xml"
 PROFILE=postgres
 DB_USER=sitmun3
@@ -382,21 +380,6 @@ assert_hop_executed() {
   fi
 }
 
-run_prestep() {
-  { echo "SET HEADING OFF FEEDBACK OFF"; cat "$PRESTEP"; echo "EXIT"; } >"$TMP/prestep.sql"
-  run_sql_file "$TMP/prestep.sql"
-}
-
-prestep_count() {
-  { echo "SET HEADING OFF FEEDBACK OFF PAGESIZE 0"; cat "$PRESTEP_COUNT"; echo "EXIT"; } \
-    | "${DOCKER[@]}" exec -i "$CONTAINER" sqlplus -s "${DB_USER}/${DB_PASS}@//localhost:1521/${SERVICE}" \
-    | tr -d '[:space:]'
-}
-
-translation_snapshot() {
-  sql_count "SELECT COUNT(*) || ':' || SUM(ORA_HASH(tra_id || '|' || tra_eleid || '|' || tra_column || '|' || tra_lanid || '|' || tra_name)) || ':' || (SELECT seq_count FROM stm_sequence WHERE seq_name = 'TRA_ID') FROM stm_translation"
-}
-
 # The boolean rewrite changes the 1.2.3 sitmun:1 checksum. Record the one an
 # unmodified 1.2.3 records, which 1.2.9 accepts.
 seed_123() {
@@ -404,29 +387,6 @@ seed_123() {
   apply_tag "$TAG_123" "$TMP/123" legacy || { fail "1.2.3 did not install"; return 1; }
   printf "UPDATE databasechangelog SET md5sum = '9:99cf8d3a597aeccf7d77f7a7e417469c' WHERE id = '1' AND author = 'sitmun';\nCOMMIT;\nEXIT\n" >"$TMP/md5.sql"
   run_sql_file "$TMP/md5.sql" >/dev/null
-  local colliding
-  colliding=$(prestep_count)
-  if [[ "$colliding" == "159" ]]; then
-    ok "1.2.3 seed has 159 colliding translation rows"
-  else
-    fail "1.2.3 seed colliding rows=$colliding"
-  fi
-}
-
-# 1.2.9 changeset 5 has run once 22 is recorded. Below Oracle 23 the
-# unmodified 1.2.9 then stops at 22c, which the 1.3.x upgrade finishes.
-apply_129_past_changeset_5() {
-  local label="$1" output
-  output=$(apply_tag "$TAG_129" "$TMP/129" 2>&1)
-  if printf '%s\n' "$output" | grep -q "ORA-00001"; then
-    printf '%s\n' "$output" | grep -E "Running Changeset|ORA-" | tail -5
-    fail "$label: 1.2.9 failed with ORA-00001"
-  elif [[ "$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE id = '22_map_image_task_type'")" == "1" ]]; then
-    ok "$label: 1.2.9 ran past changeset 5"
-  else
-    printf '%s\n' "$output" | grep -E "Running Changeset|ORA-|ERROR" | tail -8
-    fail "$label: 1.2.9 stopped before changeset 22"
-  fi
 }
 
 upgrade_to_head() {
@@ -450,19 +410,8 @@ upgrade_to_head() {
   fi
 }
 
-assert_prestep_changes_nothing() {
-  local label="$1" before after output
-  before=$(translation_snapshot)
-  output=$(run_prestep 2>&1)
-  after=$(translation_snapshot)
-  if [[ "$before" == "$after" ]] && printf '%s\n' "$output" | grep -q "renumbered: 0"; then
-    ok "$label: pre-step renumbered nothing and left STM_TRANSLATION as it was"
-  else
-    printf '%s\n' "$output"
-    fail "$label: pre-step changed $before -> $after"
-  fi
-}
-
+# 1.2.2 and 1.2.3 numbered STM_TRANSLATION differently from later releases, and the 1.2.9
+# release stopped on them with ORA-00001 (#152). The upgrade loads no translation seed.
 run_from_123() {
   if [[ "$KIND" == "postgres" ]]; then
     echo "from-1.2.3 runs on Oracle" >&2
@@ -470,60 +419,17 @@ run_from_123() {
   fi
   SERVICE=sitmun3
   [[ "$KIND" == "oracle11" ]] && SERVICE=XE
-  if python3 "$REPO_ROOT/tools/bin/generate_translation_id_prestep.py" --check; then
-    ok "pre-step SQL matches the 1.2.9 translation CSVs"
-  else
-    fail "pre-step SQL is out of date; run tools/bin/generate_translation_id_prestep.py"
-  fi
-
-  echo "── $ENGINE: 1.2.3 then 1.2.9 stops with ORA-00001 (#152) ──"
+  echo "── $ENGINE: 1.2.3 upgrades through releases/1.2.8.yaml ──"
   seed_123 || return
-  local output
-  output=$(apply_tag "$TAG_129" "$TMP/129" 2>&1)
-  if printf '%s\n' "$output" | grep -q "ORA-00001" \
-    && printf '%s\n' "$output" | grep -q "Running Changeset: master.xml::5::sitmun"; then
-    printf '%s\n' "$output" | grep -E "Running Changeset|ORA-00001" | tail -3
-    ok "without the pre-step 1.2.9 changeset 5 fails with ORA-00001"
+  local before duplicates
+  before=$(sql_count "SELECT COUNT(*) FROM stm_translation")
+  upgrade_to_head "1.2.3"
+  duplicates=$(sql_count "SELECT COUNT(*) FROM (SELECT tra_eleid, tra_column, tra_lanid FROM stm_translation GROUP BY tra_eleid, tra_column, tra_lanid HAVING COUNT(*) > 1)")
+  if [[ "$duplicates" == "0" && "$(sql_count "SELECT COUNT(*) FROM stm_translation")" -ge "$before" ]]; then
+    ok "1.2.3: the $before translations it had are kept and none is duplicated"
   else
-    printf '%s\n' "$output" | grep -E "Running Changeset|ORA-|ERROR" | tail -8
-    fail "without the pre-step 1.2.9 did not fail with ORA-00001 at changeset 5"
+    fail "1.2.3: translations before=$before duplicates=$duplicates"
   fi
-
-  echo "── $ENGINE: pre-step after that failure, then 1.2.9 again ──"
-  output=$(run_prestep 2>&1)
-  printf '%s\n' "$output" | grep "renumbered" || true
-  if printf '%s\n' "$output" | grep -q "renumbered: 159" && [[ "$(prestep_count)" == "0" ]]; then
-    ok "pre-step renumbered 159 rows and no collision is left"
-  else
-    printf '%s\n' "$output"
-    fail "pre-step after the failure"
-  fi
-  apply_129_past_changeset_5 "retry"
-  upgrade_to_head "retry"
-  assert_prestep_changes_nothing "retry, second run"
-
-  echo "── $ENGINE: pre-step before 1.2.9, the documented order ──"
-  seed_123 || return
-  output=$(run_prestep 2>&1)
-  if printf '%s\n' "$output" | grep -q "renumbered: 159"; then
-    ok "documented order: pre-step renumbered 159 rows"
-  else
-    printf '%s\n' "$output"
-    fail "documented order: pre-step output"
-  fi
-  apply_129_past_changeset_5 "documented order"
-  upgrade_to_head "documented order"
-  assert_prestep_changes_nothing "documented order, second run"
-
-  echo "── $ENGINE: pre-step on a 1.2.9 database ──"
-  start_db
-  apply_tag "$TAG_129" "$TMP/129" >/dev/null 2>&1
-  if [[ "$(prestep_count)" == "0" ]]; then
-    ok "1.2.9 database has no colliding rows"
-  else
-    fail "1.2.9 database colliding rows=$(prestep_count)"
-  fi
-  assert_prestep_changes_nothing "1.2.9 database"
 }
 
 echo "── Build backend jar ──"
@@ -579,9 +485,19 @@ else
   tail -40 "$BACKEND_LOG" || true
 fi
 
-echo "── $ENGINE: 1.2.7 must be refused ──"
+# Row 8 by sitmun is what 1.1.0 to 1.2.1 have and the 1.2.2 baseline never had.
+echo "── $ENGINE: a database with the 1.2.1 changelog shape must be refused ──"
 start_db
 apply_tag "$TAG_127" "$TMP/127"
+if [[ "$KIND" == "postgres" ]]; then
+  "${DOCKER[@]}" exec "$CONTAINER" psql -U "$DB_USER" -d sitmun3 -v ON_ERROR_STOP=1 -c \
+    "INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype) VALUES ('8', 'sitmun', 'master.xml', now(), 8, 'EXECUTED');" >/dev/null
+else
+  service=sitmun3
+  [[ "$KIND" == "oracle11" ]] && service=XE
+  printf "INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype) VALUES ('8', 'sitmun', 'master.xml', SYSTIMESTAMP, 8, 'EXECUTED');\nCOMMIT;\nEXIT\n" \
+    | "${DOCKER[@]}" exec -i "$CONTAINER" sqlplus -s "${DB_USER}/${DB_PASS}@//localhost:1521/${service}" >/dev/null
+fi
 before=$(sql_count "SELECT COUNT(*) FROM databasechangelog")
 boot_backend
 refused=0
@@ -597,11 +513,47 @@ for _ in $(seq 1 40); do
 done
 stop_backend
 after=$(sql_count "SELECT COUNT(*) FROM databasechangelog")
-if [[ "$refused" == "1" && "$before" == "$after" ]]; then
-  ok "1.2.7 refused and changelog stayed at $after rows"
+if [[ "$KIND" == "postgres" ]]; then
+  columns=$(sql_count "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'stm_app' AND column_name = 'app_responsible_institution'")
 else
-  fail "1.2.7 refusal refused=$refused rows $before -> $after"
+  columns=$(sql_count "SELECT COUNT(*) FROM user_tab_columns WHERE table_name = 'STM_APP' AND column_name = 'APP_RESPONSIBLE_INSTITUTION'")
+fi
+if [[ "$refused" == "1" && "$before" == "$after" && "$columns" == "0" ]]; then
+  ok "1.2.1 changelog shape refused, changelog stayed at $after rows and the schema was not touched"
+else
+  fail "1.2.1 shape refusal refused=$refused rows $before -> $after 1.2.8 column=$columns"
   tail -40 "$BACKEND_LOG" || true
+fi
+
+echo "── $ENGINE: 1.2.7 upgrades through releases/1.2.8.yaml ──"
+start_db
+apply_tag "$TAG_127" "$TMP/127"
+upgrade_to_head "1.2.7"
+assert_filenames_restored
+recorded=$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE comments = 'applied by releases/1.2.8.yaml'")
+ran=$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE id LIKE '1.2.8-%' AND exectype = 'EXECUTED'")
+skipped=$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE id LIKE '1.2.8-%' AND exectype <> 'EXECUTED'")
+expected_rows=22
+[[ "$KIND" == "postgres" ]] && expected_rows=21
+if [[ "$recorded" == "$expected_rows" && "$ran" -ge 20 && "$skipped" == "0" ]]; then
+  ok "1.2.7: $ran releases/1.2.8.yaml changesets EXECUTED and the $recorded 1.2.8 rows recorded"
+else
+  fail "1.2.7: releases/1.2.8.yaml executed=$ran not executed=$skipped 1.2.8 rows recorded=$recorded"
+fi
+rows_127=$(sql_count "SELECT COUNT(*) FROM databasechangelog")
+boot_backend
+if wait_health; then
+  ok "1.2.7: second start health is UP"
+else
+  fail "1.2.7: second start health did not come up"
+  tail -40 "$BACKEND_LOG" || true
+fi
+stop_backend
+rows_127_second=$(sql_count "SELECT COUNT(*) FROM databasechangelog")
+if [[ "$rows_127" == "$rows_127_second" ]]; then
+  ok "1.2.7: second start added no changelog rows ($rows_127_second)"
+else
+  fail "1.2.7: second start changed changelog rows $rows_127 -> $rows_127_second"
 fi
 
 expect_language_refusal() {

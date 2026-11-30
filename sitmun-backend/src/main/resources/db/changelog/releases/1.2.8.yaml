@@ -1,0 +1,1784 @@
+# Written by tools/bin/generate_release_1_2_8.py from the 1.2.8 and 1.2.9 stack tags.
+# Runs on a database installed at 1.2.2 to 1.2.7. See docs/database-changelogs.md.
+databaseChangeLog:
+  - property:
+      name: upgrade.defaultLanguage
+      value: ""
+  - changeSet:
+      id: 1.2.8-preflight-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      validCheckSum: ANY
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-postgresql' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              DO $$
+              DECLARE
+                confirmed text := NULLIF(TRIM('${upgrade.defaultLanguage}'), '');
+                stored text;
+                shared_styles text;
+              BEGIN
+                SELECT cnf_value INTO stored FROM stm_conf WHERE cnf_name = 'language.default';
+                IF confirmed IS NULL THEN
+                  RAISE EXCEPTION 'set SITMUN_UPGRADE_DEFAULT_LANGUAGE to the language the database text is written in, and set STM_CONF language.default to the same value';
+                END IF;
+                IF stored IS NULL THEN
+                  RAISE EXCEPTION 'STM_CONF language.default is missing and SITMUN_UPGRADE_DEFAULT_LANGUAGE is %; set STM_CONF language.default to that value', confirmed;
+                END IF;
+                IF stored <> confirmed THEN
+                  RAISE EXCEPTION 'SITMUN_UPGRADE_DEFAULT_LANGUAGE is % but STM_CONF language.default is %; fix STM_CONF or the variable', confirmed, stored;
+                END IF;
+                IF NOT EXISTS (SELECT 1 FROM stm_language WHERE lan_shortname = confirmed) THEN
+                  RAISE EXCEPTION 'SITMUN_UPGRADE_DEFAULT_LANGUAGE % is not in STM_LANGUAGE; fix STM_CONF or the variable', confirmed;
+                END IF;
+                SELECT string_agg(geo_id::text, ', ' ORDER BY geo_id) INTO shared_styles FROM stm_geoinfo WHERE geo_styid IN (SELECT geo_styid FROM stm_geoinfo WHERE geo_styid IS NOT NULL GROUP BY geo_styid HAVING COUNT(*) > 1);
+                IF shared_styles IS NOT NULL THEN
+                  RAISE EXCEPTION 'shared geo_styid on cartography ids %', shared_styles;
+                END IF;
+              END $$;
+  - changeSet:
+      id: 1.2.8-built-in-rows-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-postgresql' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: false
+            sql: |
+              INSERT INTO STM_TSK_TYP (TTY_ID, TTY_NAME, TTY_TITLE, TTY_ENABLED, TTY_ORDER)
+              SELECT 6, 'moreInfo', 'More Info', TRUE, 4
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_ID = 6 OR TTY_NAME = 'moreInfo');
+              INSERT INTO STM_TSK_TYP (TTY_ID, TTY_NAME, TTY_TITLE, TTY_ENABLED, TTY_ORDER)
+              SELECT 4, 'localizador', 'Locator', TRUE, 6
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_ID = 4 OR TTY_NAME = 'localizador');
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitmun.moreInfo'
+              WHERE TUI_NAME = 'sitna.moreInfo' AND NOT EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_NAME = 'sitmun.moreInfo');
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER, TUI_TYPE)
+              SELECT CASE WHEN EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_ID = 31) THEN (SELECT MAX(TUI_ID) + 1 FROM STM_TSK_UI) ELSE 31 END,
+                     'sitmun.moreInfo', 'More Info', 0, 'moreInfo'
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_NAME = 'sitmun.moreInfo');
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER, TUI_TYPE)
+              SELECT CASE WHEN EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_ID = 32) THEN (SELECT MAX(TUI_ID) + 1 FROM STM_TSK_UI) ELSE 32 END,
+                     'sitmun.locator', 'Locator', 0, 'locator'
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_NAME = 'sitmun.locator');
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT MAX(TTY_ID) + 1 FROM STM_TSK_TYP)
+              WHERE SEQ_NAME = 'TTY_ID' AND SEQ_COUNT <= (SELECT MAX(TTY_ID) FROM STM_TSK_TYP);
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT MAX(TUI_ID) + 1 FROM STM_TSK_UI)
+              WHERE SEQ_NAME = 'TUI_ID' AND SEQ_COUNT <= (SELECT MAX(TUI_ID) FROM STM_TSK_UI);
+  - changeSet:
+      id: 1.2.8-08-application-responsible-institution-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '08-application-responsible-institution' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              ALTER TABLE STM_APP ADD COLUMN APP_RESPONSIBLE_INSTITUTION VARCHAR(250);
+  - changeSet:
+      id: 1.2.8-09-language-order-column-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '09_language_order_column' AND d.author = 'sitmun')"
+        - not:
+            - columnExists:
+                tableName: STM_LANGUAGE
+                columnName: LAN_ORDER
+      changes:
+        - addColumn:
+            tableName: STM_LANGUAGE
+            columns:
+              - column:
+                  name: LAN_ORDER
+                  type: INT
+  - changeSet:
+      id: 1.2.8-09-language-order-and-labels-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '09_language_order_and_labels' AND d.author = 'sitmun')"
+        - tableExists:
+            tableName: STM_LANGUAGE
+      changes:
+        - sql:
+            sql: |
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 1, LAN_NAME = 'Català' WHERE LAN_SHORTNAME = 'ca';
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 2, LAN_NAME = 'Castellano' WHERE LAN_SHORTNAME = 'es';
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 3, LAN_NAME = 'English' WHERE LAN_SHORTNAME = 'en';
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 4, LAN_NAME = 'Occitan aranés' WHERE LAN_SHORTNAME = 'oc-aranes';
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 5, LAN_NAME = 'Français' WHERE LAN_SHORTNAME = 'fr';
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Castellà'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'es'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'ca'
+                );
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Castellano'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'es'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'es'
+                );
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Castelhan'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'es'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'oc-aranes'
+                );
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Occitan aranés'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'oc-aranes'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'oc-aranes'
+                );
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Aranès'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'oc-aranes'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'ca'
+                );
+  - changeSet:
+      id: 1.2.8-10-language-enabled-column-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_language_enabled_column' AND d.author = 'sitmun')"
+        - not:
+            - columnExists:
+                tableName: STM_LANGUAGE
+                columnName: LAN_ENABLED
+      changes:
+        - addColumn:
+            tableName: STM_LANGUAGE
+            columns:
+              - column:
+                  name: LAN_ENABLED
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+  - changeSet:
+      id: 1.2.8-10-language-enabled-backfill-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_language_enabled_backfill' AND d.author = 'sitmun')"
+        - columnExists:
+            tableName: STM_LANGUAGE
+            columnName: LAN_ENABLED
+      changes:
+        - sql:
+            sql: UPDATE STM_LANGUAGE SET LAN_ENABLED = TRUE WHERE LAN_ENABLED IS NULL
+  - changeSet:
+      id: 1.2.8-10-template-task-type-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_template_task_type' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: 0
+            sql: "SELECT COUNT(*) FROM STM_TSK_TYP WHERE TTY_ID = 15"
+      changes:
+        - insert:
+            tableName: STM_TSK_TYP
+            columns:
+              - column: { name: TTY_ID, valueNumeric: 15 }
+              - column: { name: TTY_NAME, value: "template" }
+              - column: { name: TTY_TITLE, value: "Template" }
+              - column: { name: TTY_ENABLED, valueBoolean: true }
+              - column: { name: TTY_ORDER, valueNumeric: 15 }
+        - sql:
+            sql: >
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = (SELECT COALESCE(MAX(TTY_ID), 0) + 1 FROM STM_TSK_TYP)
+              WHERE SEQ_NAME = 'TTY_ID';
+  - changeSet:
+      id: 1.2.8-11-template-reference-alias-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '11_template_reference_alias' AND d.author = 'sitmun')"
+        - not:
+            columnExists:
+              tableName: STM_TASKREL
+              columnName: TAR_ALIAS
+      changes:
+        - addColumn:
+            tableName: STM_TASKREL
+            columns:
+              - column:
+                  name: TAR_ALIAS
+                  type: varchar(50)
+  - changeSet:
+      id: 1.2.8-11b-template-reference-alias-uk-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '11b_template_reference_alias_uk' AND d.author = 'sitmun')"
+        - not:
+            uniqueConstraintExists:
+              tableName: STM_TASKREL
+              constraintName: STM_TAR_UK_TASK_ALIAS
+      changes:
+        - addUniqueConstraint:
+            tableName: STM_TASKREL
+            columnNames: TAR_TASKID, TAR_ALIAS
+            constraintName: STM_TAR_UK_TASK_ALIAS
+  - changeSet:
+      id: 1.2.8-12-more-info-advanced-ui-control-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '12_more_info_advanced_ui_control' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: 0
+            sql: "SELECT COUNT(*) FROM STM_TSK_UI WHERE TUI_NAME = 'sitna.moreInfoAdvanced'"
+      changes:
+        - sql:
+            sql: UPDATE STM_SEQUENCE SET SEQ_COUNT = SEQ_COUNT + 1 WHERE SEQ_NAME = 'TUI_ID';
+        - insert:
+            tableName: STM_TSK_UI
+            columns:
+              - column:
+                  name: TUI_ID
+                  valueComputed: (SELECT SEQ_COUNT FROM STM_SEQUENCE WHERE SEQ_NAME = 'TUI_ID')
+              - column:
+                  name: TUI_NAME
+                  value: "sitna.moreInfoAdvanced"
+              - column:
+                  name: TUI_TOOLTIP
+                  value: "More Info Advanced"
+              - column:
+                  name: TUI_TYPE
+                  value: "moreInfoAdvanced"
+              - column:
+                  name: TUI_ORDER
+                  valueNumeric: 0
+  - changeSet:
+      id: 1.2.8-13-more-info-advanced-task-type-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '13_more_info_advanced_task_type' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: 0
+            sql: "SELECT COUNT(*) FROM STM_TSK_TYP WHERE TTY_ID = 16"
+      changes:
+        - insert:
+            tableName: STM_TSK_TYP
+            columns:
+              - column: { name: TTY_ID, valueNumeric: 16 }
+              - column: { name: TTY_NAME, value: "moreInfoAdvanced" }
+              - column: { name: TTY_TITLE, value: "More Info Advanced" }
+              - column: { name: TTY_ENABLED, valueBoolean: true }
+              - column: { name: TTY_ORDER, valueNumeric: 16 }
+        - sql:
+            sql: >
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = (SELECT COALESCE(MAX(TTY_ID), 0) + 1 FROM STM_TSK_TYP)
+              WHERE SEQ_NAME = 'TTY_ID';
+  - changeSet:
+      id: 1.2.8-14-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '14' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              CREATE TABLE STM_LITERAL_TRANSLATION
+              (
+                LTR_ID      INT4 NOT NULL,
+                LTR_LITERAL TEXT NOT NULL,
+                PRIMARY KEY (LTR_ID)
+              );
+
+              CREATE TABLE STM_LITERAL_TRANSLATION_VALUE
+              (
+                LTV_ID    INT4 NOT NULL,
+                LTV_LTRID INT4 NOT NULL,
+                LTV_LANID INT4 NOT NULL,
+                LTV_VALUE TEXT NOT NULL,
+                PRIMARY KEY (LTV_ID)
+              );
+
+              ALTER TABLE STM_LITERAL_TRANSLATION_VALUE
+                ADD CONSTRAINT STM_LTV_UK UNIQUE (LTV_LTRID, LTV_LANID);
+
+              ALTER TABLE STM_LITERAL_TRANSLATION_VALUE
+                ADD CONSTRAINT STM_LTV_FK_LTR FOREIGN KEY (LTV_LTRID) REFERENCES STM_LITERAL_TRANSLATION ON DELETE CASCADE;
+
+              ALTER TABLE STM_LITERAL_TRANSLATION_VALUE
+                ADD CONSTRAINT STM_LTV_FK_LAN FOREIGN KEY (LTV_LANID) REFERENCES STM_LANGUAGE;
+
+              INSERT INTO STM_SEQUENCE(SEQ_NAME, SEQ_COUNT)
+              SELECT 'LTR_ID', COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION;
+
+              INSERT INTO STM_SEQUENCE(SEQ_NAME, SEQ_COUNT)
+              SELECT 'LTV_ID', COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE;
+  - changeSet:
+      id: 1.2.8-15-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '15' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              ALTER TABLE STM_LITERAL_TRANSLATION
+                ADD COLUMN LTR_LANID INT4;
+
+              UPDATE STM_LITERAL_TRANSLATION
+              SET LTR_LANID = COALESCE(
+                (
+                  SELECT lan.LAN_ID
+                  FROM STM_LANGUAGE lan
+                  WHERE lan.LAN_SHORTNAME = (
+                    SELECT conf.CNF_VALUE
+                    FROM STM_CONF conf
+                    WHERE conf.CNF_NAME = 'language.default'
+                  )
+                ),
+                (
+                  SELECT MIN(lan.LAN_ID)
+                  FROM STM_LANGUAGE lan
+                )
+              )
+              WHERE LTR_LANID IS NULL;
+
+              UPDATE STM_LITERAL_TRANSLATION_VALUE ltv
+              SET LTV_VALUE = lt.LTR_LITERAL
+              FROM STM_LITERAL_TRANSLATION lt
+              WHERE lt.LTR_ID = ltv.LTV_LTRID
+                AND lt.LTR_LANID = ltv.LTV_LANID;
+
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT base.NEXT_ID + ROW_NUMBER() OVER (ORDER BY lt.LTR_ID) - 1,
+                     lt.LTR_ID,
+                     lt.LTR_LANID,
+                     lt.LTR_LITERAL
+              FROM STM_LITERAL_TRANSLATION lt
+              CROSS JOIN (SELECT COALESCE(MAX(LTV_ID), 0) + 1 AS NEXT_ID FROM STM_LITERAL_TRANSLATION_VALUE) base
+              WHERE NOT EXISTS (
+                SELECT 1
+                FROM STM_LITERAL_TRANSLATION_VALUE existing
+                WHERE existing.LTV_LTRID = lt.LTR_ID
+                  AND existing.LTV_LANID = lt.LTR_LANID
+              );
+
+              ALTER TABLE STM_LITERAL_TRANSLATION
+                ALTER COLUMN LTR_LANID SET NOT NULL;
+
+              ALTER TABLE STM_LITERAL_TRANSLATION
+                ADD CONSTRAINT STM_LTR_FK_LAN FOREIGN KEY (LTR_LANID) REFERENCES STM_LANGUAGE;
+
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE)
+              WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-16-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '16' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_SEQUENCE(SEQ_NAME, SEQ_COUNT)
+              SELECT 'LTR_ID', 0
+              WHERE NOT EXISTS (SELECT 1 FROM STM_SEQUENCE WHERE SEQ_NAME = 'LTR_ID');
+
+              INSERT INTO STM_SEQUENCE(SEQ_NAME, SEQ_COUNT)
+              SELECT 'LTV_ID', 0
+              WHERE NOT EXISTS (SELECT 1 FROM STM_SEQUENCE WHERE SEQ_NAME = 'LTV_ID');
+
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-17-literal-translations-varchar-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '17-literal-translations-varchar' AND d.author = 'sitmun')"
+        - tableExists:
+            tableName: STM_LITERAL_TRANSLATION
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              ALTER TABLE STM_LITERAL_TRANSLATION ALTER COLUMN LTR_LITERAL TYPE VARCHAR(4000);
+              ALTER TABLE STM_LITERAL_TRANSLATION_VALUE ALTER COLUMN LTV_VALUE TYPE VARCHAR(4000);
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-no-data-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-no-data-postgresql' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'No data'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'No data', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Sense dades'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'No data';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Sin datos'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'No data';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'No data'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'No data';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Aucune donnee'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'No data';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-error-executing-task-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-error-executing-task-postgresql' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'Error executing task'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'Error executing task', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Error executant la tasca'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Error executing task';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Error ejecutando tarea'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Error executing task';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'Error executing task'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Error executing task';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Erreur d execution de la tache'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Error executing task';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-query-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-query-postgresql' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'Query'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'Query', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Consulta'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Query';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Consulta'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Query';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'Query'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Query';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Requete'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Query';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-invalid-child-task-id-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-invalid-child-task-id-postgresql' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'Invalid child task id'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'Invalid child task id', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Identificador de tasca fill no valid'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Invalid child task id';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Id de tarea hija no valido'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Invalid child task id';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'Invalid child task id'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Invalid child task id';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Identifiant de tache enfant invalide'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Invalid child task id';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-task-not-executed-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-task-not-executed-postgresql' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'task not executed'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'task not executed', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'cal executar la tasca'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'task not executed';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'falta ejecutar tarea'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'task not executed';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'task not executed'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'task not executed';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'tache non executee'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'task not executed';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-binary-access-message-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-access-message-postgresql' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'Binary content cannot be embedded: server authentication required'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'Binary content cannot be embedded: server authentication required', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Contingut binari no incrustable: cal autenticacio de servidor'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Binary content cannot be embedded: server authentication required';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Contenido binario no embebible: requiere autenticacion de servidor'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Binary content cannot be embedded: server authentication required';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'Binary content cannot be embedded: server authentication required'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Binary content cannot be embedded: server authentication required';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Contenu binaire non integrable: authentification serveur requise'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Binary content cannot be embedded: server authentication required';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-binary-placeholder-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-postgresql' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = '[binary content]'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, '[binary content]', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, '[contingut binari]'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = '[binary content]';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, '[contenido binario]'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = '[binary content]';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, '[binary content]'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = '[binary content]';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, '[contenu binaire]'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = '[binary content]';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-record-changelog-rows-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-postgresql' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: false
+            sql: |
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '08-application-responsible-institution', 'sitmun', 'changelog/08_application_responsible_institution.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 1, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '08-application-responsible-institution' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '09_language_order_column', 'sitmun', 'changelog/09_language_order_enabled_and_labels.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 2, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '09_language_order_column' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '09_language_order_and_labels', 'sitmun', 'changelog/09_language_order_enabled_and_labels.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 3, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '09_language_order_and_labels' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '10_language_enabled_column', 'sitmun', 'changelog/09_language_order_enabled_and_labels.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 4, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_language_enabled_column' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '10_language_enabled_backfill', 'sitmun', 'changelog/09_language_order_enabled_and_labels.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 5, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_language_enabled_backfill' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '10_template_task_type', 'sitmun', 'changelog/10_add_template_task_type.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 6, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_template_task_type' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '11_template_reference_alias', 'sitmun', 'changelog/11_add_template_reference_alias.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 7, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '11_template_reference_alias' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '11b_template_reference_alias_uk', 'sitmun', 'changelog/11_add_template_reference_alias.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 8, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '11b_template_reference_alias_uk' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '12_more_info_advanced_ui_control', 'sitmun', 'changelog/12_add_more_info_advanced_ui_control.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 9, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '12_more_info_advanced_ui_control' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '13_more_info_advanced_task_type', 'sitmun', 'changelog/13_add_more_info_advanced_task_type.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 10, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '13_more_info_advanced_task_type' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '14', 'sitmun', 'changelog/14_add_literal_translations.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 11, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '14' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '15', 'sitmun', 'changelog/15_add_literal_translation_source_language.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 12, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '15' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '16', 'sitmun', 'changelog/16_add_translation_sequences.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 13, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '16' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '17-literal-translations-varchar', 'sitmun', 'changelog/17_literal_translations_varchar.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 14, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '17-literal-translations-varchar' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-no-data-postgresql', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 15, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-no-data-postgresql' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-error-executing-task-postgresql', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 16, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-error-executing-task-postgresql' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-query-postgresql', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 17, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-query-postgresql' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-invalid-child-task-id-postgresql', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 18, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-invalid-child-task-id-postgresql' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-task-not-executed-postgresql', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 19, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-task-not-executed-postgresql' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-binary-access-message-postgresql', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 20, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-access-message-postgresql' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-binary-placeholder-postgresql', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 21, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-postgresql' AND d.author = 'sitmun');
+  - changeSet:
+      id: 1.2.8-preflight-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      validCheckSum: ANY
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-oracle' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              DECLARE
+                confirmed VARCHAR2(250) := TRIM('${upgrade.defaultLanguage}');
+                stored VARCHAR2(250);
+                known NUMBER;
+                shared_styles VARCHAR2(4000);
+              BEGIN
+                BEGIN
+                  SELECT cnf_value INTO stored FROM stm_conf WHERE cnf_name = 'language.default';
+                EXCEPTION
+                  WHEN NO_DATA_FOUND THEN
+                    stored := NULL;
+                END;
+                IF confirmed IS NULL THEN
+                  RAISE_APPLICATION_ERROR(-20003, 'set SITMUN_UPGRADE_DEFAULT_LANGUAGE to the language the database text is written in, and set STM_CONF language.default to the same value');
+                END IF;
+                IF stored IS NULL THEN
+                  RAISE_APPLICATION_ERROR(-20003, 'STM_CONF language.default is missing and SITMUN_UPGRADE_DEFAULT_LANGUAGE is ' || confirmed || '; set STM_CONF language.default to that value');
+                END IF;
+                IF stored <> confirmed THEN
+                  RAISE_APPLICATION_ERROR(-20003, 'SITMUN_UPGRADE_DEFAULT_LANGUAGE is ' || confirmed || ' but STM_CONF language.default is ' || stored || '; fix STM_CONF or the variable');
+                END IF;
+                SELECT COUNT(*) INTO known FROM stm_language WHERE lan_shortname = confirmed;
+                IF known = 0 THEN
+                  RAISE_APPLICATION_ERROR(-20003, 'SITMUN_UPGRADE_DEFAULT_LANGUAGE ' || confirmed || ' is not in STM_LANGUAGE; fix STM_CONF or the variable');
+                END IF;
+                SELECT LISTAGG(geo_id, ', ') WITHIN GROUP (ORDER BY geo_id) INTO shared_styles FROM stm_geoinfo WHERE geo_styid IN (SELECT geo_styid FROM stm_geoinfo WHERE geo_styid IS NOT NULL GROUP BY geo_styid HAVING COUNT(*) > 1);
+                IF shared_styles IS NOT NULL THEN
+                  RAISE_APPLICATION_ERROR(-20002, 'shared geo_styid on cartography ids ' || shared_styles);
+                END IF;
+              END;
+  - changeSet:
+      id: 1.2.8-built-in-rows-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-oracle' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: false
+            sql: |
+              INSERT INTO STM_TSK_TYP (TTY_ID, TTY_NAME, TTY_TITLE, TTY_ENABLED, TTY_ORDER)
+              SELECT 6, 'moreInfo', 'More Info', 1, 4 FROM dual
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_ID = 6 OR TTY_NAME = 'moreInfo');
+              INSERT INTO STM_TSK_TYP (TTY_ID, TTY_NAME, TTY_TITLE, TTY_ENABLED, TTY_ORDER)
+              SELECT 4, 'localizador', 'Locator', 1, 6 FROM dual
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_ID = 4 OR TTY_NAME = 'localizador');
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitmun.moreInfo'
+              WHERE TUI_NAME = 'sitna.moreInfo' AND NOT EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_NAME = 'sitmun.moreInfo');
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER, TUI_TYPE)
+              SELECT CASE WHEN EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_ID = 31) THEN (SELECT MAX(TUI_ID) + 1 FROM STM_TSK_UI) ELSE 31 END,
+                     'sitmun.moreInfo', 'More Info', 0, 'moreInfo' FROM dual
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_NAME = 'sitmun.moreInfo');
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER, TUI_TYPE)
+              SELECT CASE WHEN EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_ID = 32) THEN (SELECT MAX(TUI_ID) + 1 FROM STM_TSK_UI) ELSE 32 END,
+                     'sitmun.locator', 'Locator', 0, 'locator' FROM dual
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_UI WHERE TUI_NAME = 'sitmun.locator');
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT MAX(TTY_ID) + 1 FROM STM_TSK_TYP)
+              WHERE SEQ_NAME = 'TTY_ID' AND SEQ_COUNT <= (SELECT MAX(TTY_ID) FROM STM_TSK_TYP);
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT MAX(TUI_ID) + 1 FROM STM_TSK_UI)
+              WHERE SEQ_NAME = 'TUI_ID' AND SEQ_COUNT <= (SELECT MAX(TUI_ID) FROM STM_TSK_UI);
+  - changeSet:
+      id: 1.2.8-08-application-responsible-institution-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '08-application-responsible-institution' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              ALTER TABLE STM_APP ADD APP_RESPONSIBLE_INSTITUTION VARCHAR2(250 CHAR);
+  - changeSet:
+      id: 1.2.8-09-language-order-column-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '09_language_order_column' AND d.author = 'sitmun')"
+        - not:
+            - columnExists:
+                tableName: STM_LANGUAGE
+                columnName: LAN_ORDER
+      changes:
+        - addColumn:
+            tableName: STM_LANGUAGE
+            columns:
+              - column:
+                  name: LAN_ORDER
+                  type: NUMBER(6, 0)
+  - changeSet:
+      id: 1.2.8-09-language-order-and-labels-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '09_language_order_and_labels' AND d.author = 'sitmun')"
+        - tableExists:
+            tableName: STM_LANGUAGE
+      changes:
+        - sql:
+            sql: |
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 1, LAN_NAME = 'Català' WHERE LAN_SHORTNAME = 'ca';
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 2, LAN_NAME = 'Castellano' WHERE LAN_SHORTNAME = 'es';
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 3, LAN_NAME = 'English' WHERE LAN_SHORTNAME = 'en';
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 4, LAN_NAME = 'Occitan aranés' WHERE LAN_SHORTNAME = 'oc-aranes';
+              UPDATE STM_LANGUAGE SET LAN_ORDER = 5, LAN_NAME = 'Français' WHERE LAN_SHORTNAME = 'fr';
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Castellà'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'es'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'ca'
+                );
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Castellano'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'es'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'es'
+                );
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Castelhan'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'es'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'oc-aranes'
+                );
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Occitan aranés'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'oc-aranes'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'oc-aranes'
+                );
+              UPDATE STM_TRANSLATION SET TRA_NAME = 'Aranès'
+                WHERE TRA_COLUMN = 'Language.name' AND TRA_ELEID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'oc-aranes'
+                ) AND TRA_LANID = (
+                  SELECT LAN_ID FROM STM_LANGUAGE WHERE LAN_SHORTNAME = 'ca'
+                );
+  - changeSet:
+      id: 1.2.8-10-language-enabled-column-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_language_enabled_column' AND d.author = 'sitmun')"
+        - not:
+            - columnExists:
+                tableName: STM_LANGUAGE
+                columnName: LAN_ENABLED
+      changes:
+        - sql:
+            sql: ALTER TABLE STM_LANGUAGE ADD LAN_ENABLED NUMBER(1,0) DEFAULT 1 NOT NULL
+  - changeSet:
+      id: 1.2.8-10-language-enabled-backfill-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_language_enabled_backfill' AND d.author = 'sitmun')"
+        - columnExists:
+            tableName: STM_LANGUAGE
+            columnName: LAN_ENABLED
+      changes:
+        - sql:
+            sql: UPDATE STM_LANGUAGE SET LAN_ENABLED = 1 WHERE LAN_ENABLED IS NULL
+  - changeSet:
+      id: 1.2.8-10-template-task-type-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_template_task_type' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: 0
+            sql: "SELECT COUNT(*) FROM STM_TSK_TYP WHERE TTY_ID = 15"
+      changes:
+        - insert:
+            tableName: STM_TSK_TYP
+            columns:
+              - column: { name: TTY_ID, valueNumeric: 15 }
+              - column: { name: TTY_NAME, value: "template" }
+              - column: { name: TTY_TITLE, value: "Template" }
+              - column: { name: TTY_ENABLED, valueBoolean: true }
+              - column: { name: TTY_ORDER, valueNumeric: 15 }
+        - sql:
+            sql: >
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = (SELECT COALESCE(MAX(TTY_ID), 0) + 1 FROM STM_TSK_TYP)
+              WHERE SEQ_NAME = 'TTY_ID';
+  - changeSet:
+      id: 1.2.8-11-template-reference-alias-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '11_template_reference_alias' AND d.author = 'sitmun')"
+        - not:
+            columnExists:
+              tableName: STM_TASKREL
+              columnName: TAR_ALIAS
+      changes:
+        - addColumn:
+            tableName: STM_TASKREL
+            columns:
+              - column:
+                  name: TAR_ALIAS
+                  type: varchar(50)
+  - changeSet:
+      id: 1.2.8-11b-template-reference-alias-uk-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '11b_template_reference_alias_uk' AND d.author = 'sitmun')"
+        - not:
+            uniqueConstraintExists:
+              tableName: STM_TASKREL
+              constraintName: STM_TAR_UK_TASK_ALIAS
+      changes:
+        - addUniqueConstraint:
+            tableName: STM_TASKREL
+            columnNames: TAR_TASKID, TAR_ALIAS
+            constraintName: STM_TAR_UK_TASK_ALIAS
+  - changeSet:
+      id: 1.2.8-12-more-info-advanced-ui-control-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '12_more_info_advanced_ui_control' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: 0
+            sql: "SELECT COUNT(*) FROM STM_TSK_UI WHERE TUI_NAME = 'sitna.moreInfoAdvanced'"
+      changes:
+        - sql:
+            sql: UPDATE STM_SEQUENCE SET SEQ_COUNT = SEQ_COUNT + 1 WHERE SEQ_NAME = 'TUI_ID';
+        - insert:
+            tableName: STM_TSK_UI
+            columns:
+              - column:
+                  name: TUI_ID
+                  valueComputed: (SELECT SEQ_COUNT FROM STM_SEQUENCE WHERE SEQ_NAME = 'TUI_ID')
+              - column:
+                  name: TUI_NAME
+                  value: "sitna.moreInfoAdvanced"
+              - column:
+                  name: TUI_TOOLTIP
+                  value: "More Info Advanced"
+              - column:
+                  name: TUI_TYPE
+                  value: "moreInfoAdvanced"
+              - column:
+                  name: TUI_ORDER
+                  valueNumeric: 0
+  - changeSet:
+      id: 1.2.8-13-more-info-advanced-task-type-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '13_more_info_advanced_task_type' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: 0
+            sql: "SELECT COUNT(*) FROM STM_TSK_TYP WHERE TTY_ID = 16"
+      changes:
+        - insert:
+            tableName: STM_TSK_TYP
+            columns:
+              - column: { name: TTY_ID, valueNumeric: 16 }
+              - column: { name: TTY_NAME, value: "moreInfoAdvanced" }
+              - column: { name: TTY_TITLE, value: "More Info Advanced" }
+              - column: { name: TTY_ENABLED, valueBoolean: true }
+              - column: { name: TTY_ORDER, valueNumeric: 16 }
+        - sql:
+            sql: >
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = (SELECT COALESCE(MAX(TTY_ID), 0) + 1 FROM STM_TSK_TYP)
+              WHERE SEQ_NAME = 'TTY_ID';
+  - changeSet:
+      id: 1.2.8-14-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '14' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              CREATE TABLE STM_LITERAL_TRANSLATION
+              (
+                LTR_ID      NUMBER(10, 0) NOT NULL,
+                LTR_LITERAL CLOB NOT NULL,
+                PRIMARY KEY (LTR_ID)
+              );
+
+              CREATE TABLE STM_LITERAL_TRANSLATION_VALUE
+              (
+                LTV_ID    NUMBER(10, 0) NOT NULL,
+                LTV_LTRID NUMBER(10, 0) NOT NULL,
+                LTV_LANID NUMBER(10, 0) NOT NULL,
+                LTV_VALUE CLOB NOT NULL,
+                PRIMARY KEY (LTV_ID)
+              );
+
+              ALTER TABLE STM_LITERAL_TRANSLATION_VALUE
+                ADD CONSTRAINT STM_LTV_UK UNIQUE (LTV_LTRID, LTV_LANID);
+
+              ALTER TABLE STM_LITERAL_TRANSLATION_VALUE
+                ADD CONSTRAINT STM_LTV_FK_LTR FOREIGN KEY (LTV_LTRID) REFERENCES STM_LITERAL_TRANSLATION ON DELETE CASCADE;
+
+              ALTER TABLE STM_LITERAL_TRANSLATION_VALUE
+                ADD CONSTRAINT STM_LTV_FK_LAN FOREIGN KEY (LTV_LANID) REFERENCES STM_LANGUAGE;
+
+              INSERT INTO STM_SEQUENCE (SEQ_NAME, SEQ_COUNT)
+              SELECT 'LTR_ID', COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION;
+
+              INSERT INTO STM_SEQUENCE (SEQ_NAME, SEQ_COUNT)
+              SELECT 'LTV_ID', COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE;
+  - changeSet:
+      id: 1.2.8-15-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '15' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              ALTER TABLE STM_LITERAL_TRANSLATION
+                ADD (LTR_LANID NUMBER(10, 0));
+
+              UPDATE STM_LITERAL_TRANSLATION
+              SET LTR_LANID = COALESCE(
+                (
+                  SELECT lan.LAN_ID
+                  FROM STM_LANGUAGE lan
+                  WHERE lan.LAN_SHORTNAME = (
+                    SELECT conf.CNF_VALUE
+                    FROM STM_CONF conf
+                    WHERE conf.CNF_NAME = 'language.default'
+                  )
+                ),
+                (
+                  SELECT MIN(lan.LAN_ID)
+                  FROM STM_LANGUAGE lan
+                )
+              )
+              WHERE LTR_LANID IS NULL;
+
+              UPDATE STM_LITERAL_TRANSLATION_VALUE ltv
+              SET LTV_VALUE = (
+                SELECT lt.LTR_LITERAL
+                FROM STM_LITERAL_TRANSLATION lt
+                WHERE lt.LTR_ID = ltv.LTV_LTRID
+                  AND lt.LTR_LANID = ltv.LTV_LANID
+              )
+              WHERE EXISTS (
+                SELECT 1
+                FROM STM_LITERAL_TRANSLATION lt
+                WHERE lt.LTR_ID = ltv.LTV_LTRID
+                  AND lt.LTR_LANID = ltv.LTV_LANID
+              );
+
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT base.NEXT_ID + ROW_NUMBER() OVER (ORDER BY lt.LTR_ID) - 1,
+                     lt.LTR_ID,
+                     lt.LTR_LANID,
+                     lt.LTR_LITERAL
+              FROM STM_LITERAL_TRANSLATION lt
+              CROSS JOIN (SELECT COALESCE(MAX(LTV_ID), 0) + 1 AS NEXT_ID FROM STM_LITERAL_TRANSLATION_VALUE) base
+              WHERE NOT EXISTS (
+                SELECT 1
+                FROM STM_LITERAL_TRANSLATION_VALUE existing
+                WHERE existing.LTV_LTRID = lt.LTR_ID
+                  AND existing.LTV_LANID = lt.LTR_LANID
+              );
+
+              ALTER TABLE STM_LITERAL_TRANSLATION
+                MODIFY (LTR_LANID NOT NULL);
+
+              ALTER TABLE STM_LITERAL_TRANSLATION
+                ADD CONSTRAINT STM_LTR_FK_LAN FOREIGN KEY (LTR_LANID) REFERENCES STM_LANGUAGE;
+
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE)
+              WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-16-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '16' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              MERGE INTO STM_SEQUENCE t
+              USING (SELECT 'LTR_ID' n, 0 v FROM DUAL) s
+              ON (t.SEQ_NAME = s.n)
+              WHEN NOT MATCHED THEN INSERT (SEQ_NAME, SEQ_COUNT) VALUES (s.n, s.v);
+
+              MERGE INTO STM_SEQUENCE t
+              USING (SELECT 'LTV_ID' n, 0 v FROM DUAL) s
+              ON (t.SEQ_NAME = s.n)
+              WHEN NOT MATCHED THEN INSERT (SEQ_NAME, SEQ_COUNT) VALUES (s.n, s.v);
+
+              UPDATE STM_SEQUENCE t SET t.SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE t.SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE t SET t.SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE t.SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-17-literal-translations-varchar-literal-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '17-literal-translations-varchar-literal' AND d.author = 'sitmun')"
+        - tableExists:
+            tableName: STM_LITERAL_TRANSLATION
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: true
+            sql: |
+              DECLARE
+                v_type VARCHAR2(30);
+              BEGIN
+                SELECT data_type INTO v_type
+                FROM user_tab_columns
+                WHERE table_name = 'STM_LITERAL_TRANSLATION' AND column_name = 'LTR_LITERAL';
+                IF v_type = 'CLOB' THEN
+                  EXECUTE IMMEDIATE 'ALTER TABLE STM_LITERAL_TRANSLATION ADD (LTR_LITERAL_V VARCHAR2(4000 CHAR))';
+                  EXECUTE IMMEDIATE 'UPDATE STM_LITERAL_TRANSLATION SET LTR_LITERAL_V = DBMS_LOB.SUBSTR(LTR_LITERAL, 4000, 1)';
+                  EXECUTE IMMEDIATE 'ALTER TABLE STM_LITERAL_TRANSLATION DROP COLUMN LTR_LITERAL';
+                  EXECUTE IMMEDIATE 'ALTER TABLE STM_LITERAL_TRANSLATION RENAME COLUMN LTR_LITERAL_V TO LTR_LITERAL';
+                  EXECUTE IMMEDIATE 'ALTER TABLE STM_LITERAL_TRANSLATION MODIFY (LTR_LITERAL NOT NULL)';
+                END IF;
+              END;
+  - changeSet:
+      id: 1.2.8-17-literal-translations-varchar-value-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '17-literal-translations-varchar-value' AND d.author = 'sitmun')"
+        - tableExists:
+            tableName: STM_LITERAL_TRANSLATION_VALUE
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: true
+            sql: |
+              DECLARE
+                v_type VARCHAR2(30);
+              BEGIN
+                SELECT data_type INTO v_type
+                FROM user_tab_columns
+                WHERE table_name = 'STM_LITERAL_TRANSLATION_VALUE' AND column_name = 'LTV_VALUE';
+                IF v_type = 'CLOB' THEN
+                  EXECUTE IMMEDIATE 'ALTER TABLE STM_LITERAL_TRANSLATION_VALUE ADD (LTV_VALUE_V VARCHAR2(4000 CHAR))';
+                  EXECUTE IMMEDIATE 'UPDATE STM_LITERAL_TRANSLATION_VALUE SET LTV_VALUE_V = DBMS_LOB.SUBSTR(LTV_VALUE, 4000, 1)';
+                  EXECUTE IMMEDIATE 'ALTER TABLE STM_LITERAL_TRANSLATION_VALUE DROP COLUMN LTV_VALUE';
+                  EXECUTE IMMEDIATE 'ALTER TABLE STM_LITERAL_TRANSLATION_VALUE RENAME COLUMN LTV_VALUE_V TO LTV_VALUE';
+                  EXECUTE IMMEDIATE 'ALTER TABLE STM_LITERAL_TRANSLATION_VALUE MODIFY (LTV_VALUE NOT NULL)';
+                END IF;
+              END;
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-no-data-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-no-data-oracle' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'No data'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'No data', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Sense dades'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'No data';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Sin datos'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'No data';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'No data'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'No data';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Aucune donnee'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'No data';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-error-executing-task-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-error-executing-task-oracle' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'Error executing task'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'Error executing task', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Error executant la tasca'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Error executing task';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Error ejecutando tarea'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Error executing task';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'Error executing task'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Error executing task';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Erreur d execution de la tache'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Error executing task';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-query-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-query-oracle' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'Query'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'Query', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Consulta'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Query';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Consulta'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Query';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'Query'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Query';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Requete'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Query';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-invalid-child-task-id-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-invalid-child-task-id-oracle' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'Invalid child task id'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'Invalid child task id', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Identificador de tasca fill no valid'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Invalid child task id';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Id de tarea hija no valido'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Invalid child task id';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'Invalid child task id'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Invalid child task id';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Identifiant de tache enfant invalide'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Invalid child task id';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-task-not-executed-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-task-not-executed-oracle' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'task not executed'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'task not executed', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'cal executar la tasca'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'task not executed';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'falta ejecutar tarea'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'task not executed';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'task not executed'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'task not executed';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'tache non executee'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'task not executed';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-binary-access-message-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-access-message-oracle' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = 'Binary content cannot be embedded: server authentication required'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, 'Binary content cannot be embedded: server authentication required', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, 'Contingut binari no incrustable: cal autenticacio de servidor'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Binary content cannot be embedded: server authentication required';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, 'Contenido binario no embebible: requiere autenticacion de servidor'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Binary content cannot be embedded: server authentication required';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, 'Binary content cannot be embedded: server authentication required'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Binary content cannot be embedded: server authentication required';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, 'Contenu binaire non integrable: authentification serveur requise'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = 'Binary content cannot be embedded: server authentication required';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-18-seed-mia-chrome-binary-placeholder-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-oracle' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_LITERAL_TRANSLATION WHERE LTR_LITERAL = '[binary content]'"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_LITERAL_TRANSLATION (LTR_ID, LTR_LITERAL, LTR_LANID)
+              SELECT COALESCE((SELECT MAX(LTR_ID) FROM STM_LITERAL_TRANSLATION), 0) + 1, '[binary content]', 1
+              FROM STM_LANGUAGE WHERE LAN_ID = 1;
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 3, '[contingut binari]'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = '[binary content]';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 2, '[contenido binario]'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = '[binary content]';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 1, '[binary content]'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = '[binary content]';
+              INSERT INTO STM_LITERAL_TRANSLATION_VALUE (LTV_ID, LTV_LTRID, LTV_LANID, LTV_VALUE)
+              SELECT COALESCE((SELECT MAX(LTV_ID) FROM STM_LITERAL_TRANSLATION_VALUE), 0) + 1, t.LTR_ID, 5, '[contenu binaire]'
+              FROM STM_LITERAL_TRANSLATION t WHERE t.LTR_LITERAL = '[binary content]';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTR_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION) WHERE SEQ_NAME = 'LTR_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(LTV_ID), 0) + 1 FROM STM_LITERAL_TRANSLATION_VALUE) WHERE SEQ_NAME = 'LTV_ID';
+  - changeSet:
+      id: 1.2.8-app-tree-columns-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-oracle' AND d.author = 'sitmun')"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM user_tab_columns WHERE table_name = 'STM_APP_TREE' AND column_name = 'ATR_ID'"
+      changes:
+        - sql:
+            sql: ALTER TABLE STM_APP_TREE ADD (ATR_ID NUMBER(10, 0), ATR_ORDER NUMBER(10, 0))
+  - changeSet:
+      id: 1.2.8-record-changelog-rows-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '1' AND b.author = 'sitmun' AND NOT EXISTS (SELECT 1 FROM databasechangelog a WHERE a.id = '8' AND a.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-oracle' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: false
+            sql: |
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '08-application-responsible-institution', 'sitmun', 'changelog/08_application_responsible_institution.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 1, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '08-application-responsible-institution' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '09_language_order_column', 'sitmun', 'changelog/09_language_order_enabled_and_labels.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 2, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '09_language_order_column' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '09_language_order_and_labels', 'sitmun', 'changelog/09_language_order_enabled_and_labels.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 3, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '09_language_order_and_labels' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '10_language_enabled_column', 'sitmun', 'changelog/09_language_order_enabled_and_labels.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 4, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_language_enabled_column' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '10_language_enabled_backfill', 'sitmun', 'changelog/09_language_order_enabled_and_labels.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 5, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_language_enabled_backfill' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '10_template_task_type', 'sitmun', 'changelog/10_add_template_task_type.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 6, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '10_template_task_type' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '11_template_reference_alias', 'sitmun', 'changelog/11_add_template_reference_alias.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 7, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '11_template_reference_alias' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '11b_template_reference_alias_uk', 'sitmun', 'changelog/11_add_template_reference_alias.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 8, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '11b_template_reference_alias_uk' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '12_more_info_advanced_ui_control', 'sitmun', 'changelog/12_add_more_info_advanced_ui_control.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 9, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '12_more_info_advanced_ui_control' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '13_more_info_advanced_task_type', 'sitmun', 'changelog/13_add_more_info_advanced_task_type.yaml', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 10, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '13_more_info_advanced_task_type' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '14', 'sitmun', 'changelog/14_add_literal_translations.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 11, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '14' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '15', 'sitmun', 'changelog/15_add_literal_translation_source_language.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 12, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '15' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '16', 'sitmun', 'changelog/16_add_translation_sequences.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 13, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '16' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '17-literal-translations-varchar-literal', 'sitmun', 'changelog/17_literal_translations_varchar.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 14, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '17-literal-translations-varchar-literal' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '17-literal-translations-varchar-value', 'sitmun', 'changelog/17_literal_translations_varchar.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 15, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '17-literal-translations-varchar-value' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-no-data-oracle', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 16, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-no-data-oracle' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-error-executing-task-oracle', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 17, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-error-executing-task-oracle' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-query-oracle', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 18, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-query-oracle' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-invalid-child-task-id-oracle', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 19, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-invalid-child-task-id-oracle' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-task-not-executed-oracle', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 20, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-task-not-executed-oracle' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-binary-access-message-oracle', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 21, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-access-message-oracle' AND d.author = 'sitmun');
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '18-seed-mia-chrome-binary-placeholder-oracle', 'sitmun', 'changelog/18_mia_chrome_literals.sql', CURRENT_TIMESTAMP, (SELECT MAX(orderexecuted) FROM databasechangelog) + 22, 'MARK_RAN', NULL, 'sql', 'applied by releases/1.2.8.yaml', r.liquibase, r.deployment_id
+              FROM databasechangelog r WHERE r.id = '1' AND r.author = 'sitmun'
+                AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '18-seed-mia-chrome-binary-placeholder-oracle' AND d.author = 'sitmun');

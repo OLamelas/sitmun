@@ -24,7 +24,7 @@ cp profiles/postgres.env .env
 docker compose up -d --pull always --no-build
 ```
 
-`docker compose up -d` without `--no-build` builds this checkout. An upgrade from 1.2.8 or 1.2.9 sets `SITMUN_UPGRADE_DEFAULT_LANGUAGE` in `.env` before that start. See [Upgrade 1.2.9 to 1.3.0](docs/upgrade/1.2.9-to-1.3.0.md) and [Upgrade 1.2.8 to 1.3.0](docs/upgrade/1.2.8-to-1.3.0.md). Local URLs are in [README.md](README.md). Variables, databases, and backup are below.
+`docker compose up -d` without `--no-build` builds this checkout. An upgrade from 1.2.x sets `SITMUN_UPGRADE_DEFAULT_LANGUAGE` in `.env` before that start. See [Upgrade an existing installation](docs/upgrade/README.md). Local URLs are in [README.md](README.md). Variables, databases, and backup are below.
 
 ## Configuration
 

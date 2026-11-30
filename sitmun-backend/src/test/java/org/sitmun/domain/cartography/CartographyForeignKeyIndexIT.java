@@ -33,7 +33,11 @@ class CartographyForeignKeyIndexIT {
       DatabaseMetaData meta = connection.getMetaData();
       String schema = connection.getSchema();
       List<String> foreignKeys = foreignKeysInto(meta, schema);
-      assertThat(foreignKeys).as("foreign keys into %s", PARENT).hasSizeGreaterThanOrEqualTo(10);
+      // Nine since 1.3.1 dropped the foreign keys of STM_LOG, LOG_GIID among them.
+      assertThat(foreignKeys)
+          .as("foreign keys into %s", PARENT)
+          .hasSizeGreaterThanOrEqualTo(9)
+          .doesNotContain("STM_LOG.LOG_GIID");
 
       List<String> unindexed = new ArrayList<>();
       for (String foreignKey : foreignKeys) {

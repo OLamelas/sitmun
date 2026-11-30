@@ -92,6 +92,14 @@ MOVED = (
     ("setup-language-configured.", "releases/1.3.0/setup-language-configured."),
     ("literal-translation-value-pkey.", "releases/1.3.0/literal-translation-value-pkey."),
 )
+# Released changesets that 1.3.1 rewrote, by file since 1.3.1. Each keeps its released checksum in a
+# validCheckSum line, so a database that ran the released SQL still validates, and a later changeset
+# brings every database to the same state. See "Rewriting a released changeset" in docs/database-changelogs.md.
+REWRITTEN = {
+    f"{SHIPPED_TREE}/releases/1.2.9/01-catch-up.postgresql.sql": ("upgrade-1.2.8-to-1.2.9-21-postgresql",),
+    f"{SHIPPED_TREE}/releases/1.2.9/01-catch-up.oracle.sql": ("upgrade-1.2.8-to-1.2.9-21-oracle",),
+}
+SQL_BLOCK = re.compile(r"^--changeset \S+?:(\S+)", re.M)
 SPLIT = ("db.changelog-master.yaml", "upgrade/db.changelog-upgrade.yaml")
 SPLIT_INTO = ("releases/1.2.9.yaml", "releases/1.3.0.yaml")
 CHANGESET_ID = re.compile(r"^      id:\s*(\S+)\s*$", re.M)
@@ -494,6 +502,29 @@ def released_file_violations(
     return violations
 
 
+def sql_blocks(text: str) -> dict[str, str]:
+    """Each changeset of a formatted-SQL file by id, without the logicalFilePath pin 1.3.1 added."""
+    parts = SQL_BLOCK.split(text)
+    return {
+        parts[i]: parts[i + 1].replace(MASTER_XML_PIN, "", 1) for i in range(1, len(parts), 2)
+    }
+
+
+def rewrite_violations(before: str, after: str, allowed: tuple[str, ...]) -> list[str]:
+    """Why a released file with rewritten changesets breaks the policy; empty when only `allowed` changed, each pinned."""
+    old, new = sql_blocks(before), sql_blocks(after)
+    problems = [f"changeset {name} was removed" for name in old if name not in new]
+    problems += [f"changeset {name} was added" for name in new if name not in old]
+    for name in old:
+        if name not in new or old[name] == new[name]:
+            continue
+        if name not in allowed:
+            problems.append(f"changeset {name} changed and is not listed in REWRITTEN")
+        elif not re.search(r"^--validCheckSum: 9:[0-9a-f]{32}$", new[name], re.M):
+            problems.append(f"changeset {name} changed without a --validCheckSum line for its released checksum")
+    return problems
+
+
 def git_changed_files(repo_root: Path, base: str | None) -> list[str]:
     files: set[str] = set()
     if base:
@@ -582,6 +613,9 @@ def main(argv: list[str] | None = None) -> int:
                 ).stdout
                 after = (repo_root / new).read_text(encoding="utf-8")
                 diff = "\n".join(difflib.unified_diff(before.splitlines(), after.splitlines(), old, new, lineterm=""))
+                if new in REWRITTEN:
+                    released.extend(f"{new}: {problem}" for problem in rewrite_violations(before, after, REWRITTEN[new]))
+                    continue
                 rel = f"{new} (was {old})"
             else:
                 diff = subprocess.run(

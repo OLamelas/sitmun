@@ -59,13 +59,12 @@ END;
 @sitmun-end
 
 --changeset sitmun:upgrade-1.2.8-to-1.2.9-21-oracle dbms:oracle splitStatements:true endDelimiter:@sitmun-end stripComments:false logicalFilePath:master.xml
+--validCheckSum: 9:23397babc091a15226744fbc6762ab73
 --preconditions onFail:MARK_RAN
 --precondition-sql-check expectedResult:1 SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = 'changelog/01_schema.oracle.sql'
 --precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM databasechangelog WHERE id = '21-align-pgi-type-oracle' AND author = 'sitmun' AND filename = 'changelog/21_align_schema_with_development.yaml'
 DECLARE
   width NUMBER;
-  orphans NUMBER;
-  already NUMBER;
 BEGIN
   SELECT char_length INTO width FROM user_tab_columns WHERE table_name = 'STM_BACKGRD' AND column_name = 'BAC_NAME';
   IF width IS NOT NULL AND width < 50 THEN
@@ -122,46 +121,6 @@ BEGIN
   SELECT char_length INTO width FROM user_tab_columns WHERE table_name = 'STM_PAR_GI' AND column_name = 'PGI_TYPE';
   IF width IS NOT NULL AND width < 250 THEN
     EXECUTE IMMEDIATE 'ALTER TABLE stm_par_gi MODIFY pgi_type VARCHAR2(250 CHAR)';
-  END IF;
-  SELECT COUNT(*) INTO orphans FROM stm_log child WHERE child.log_appid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM stm_app parent WHERE parent.app_id = child.log_appid);
-  IF orphans > 0 THEN
-    RAISE_APPLICATION_ERROR(-20004, 'STM_LOG orphan count ' || orphans);
-  END IF;
-  SELECT COUNT(*) INTO already FROM user_constraints WHERE constraint_name = 'STM_LOG_FK_APPID';
-  IF already = 0 THEN
-    EXECUTE IMMEDIATE 'ALTER TABLE stm_log ADD CONSTRAINT stm_log_fk_appid FOREIGN KEY (log_appid) REFERENCES stm_app (app_id)';
-  END IF;
-  SELECT COUNT(*) INTO orphans FROM stm_log child WHERE child.log_giid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM stm_geoinfo parent WHERE parent.geo_id = child.log_giid);
-  IF orphans > 0 THEN
-    RAISE_APPLICATION_ERROR(-20004, 'STM_LOG orphan count ' || orphans);
-  END IF;
-  SELECT COUNT(*) INTO already FROM user_constraints WHERE constraint_name = 'STM_LOG_FK_GIID';
-  IF already = 0 THEN
-    EXECUTE IMMEDIATE 'ALTER TABLE stm_log ADD CONSTRAINT stm_log_fk_giid FOREIGN KEY (log_giid) REFERENCES stm_geoinfo (geo_id)';
-  END IF;
-  SELECT COUNT(*) INTO orphans FROM stm_log child WHERE child.log_taskid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM stm_task parent WHERE parent.tas_id = child.log_taskid);
-  IF orphans > 0 THEN
-    RAISE_APPLICATION_ERROR(-20004, 'STM_LOG orphan count ' || orphans);
-  END IF;
-  SELECT COUNT(*) INTO already FROM user_constraints WHERE constraint_name = 'STM_LOG_FK_TASKID';
-  IF already = 0 THEN
-    EXECUTE IMMEDIATE 'ALTER TABLE stm_log ADD CONSTRAINT stm_log_fk_taskid FOREIGN KEY (log_taskid) REFERENCES stm_task (tas_id)';
-  END IF;
-  SELECT COUNT(*) INTO orphans FROM stm_log child WHERE child.log_terid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM stm_territory parent WHERE parent.ter_id = child.log_terid);
-  IF orphans > 0 THEN
-    RAISE_APPLICATION_ERROR(-20004, 'STM_LOG orphan count ' || orphans);
-  END IF;
-  SELECT COUNT(*) INTO already FROM user_constraints WHERE constraint_name = 'STM_LOG_FK_TERID';
-  IF already = 0 THEN
-    EXECUTE IMMEDIATE 'ALTER TABLE stm_log ADD CONSTRAINT stm_log_fk_terid FOREIGN KEY (log_terid) REFERENCES stm_territory (ter_id)';
-  END IF;
-  SELECT COUNT(*) INTO orphans FROM stm_log child WHERE child.log_userid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM stm_user parent WHERE parent.use_id = child.log_userid);
-  IF orphans > 0 THEN
-    RAISE_APPLICATION_ERROR(-20004, 'STM_LOG orphan count ' || orphans);
-  END IF;
-  SELECT COUNT(*) INTO already FROM user_constraints WHERE constraint_name = 'STM_LOG_FK_USERID';
-  IF already = 0 THEN
-    EXECUTE IMMEDIATE 'ALTER TABLE stm_log ADD CONSTRAINT stm_log_fk_userid FOREIGN KEY (log_userid) REFERENCES stm_user (use_id)';
   END IF;
 END;
 @sitmun-end

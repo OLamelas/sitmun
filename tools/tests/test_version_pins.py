@@ -309,6 +309,9 @@ def _failures_dependabot(_root: Path) -> list[str]:
         failures.append("dependabot has no github-actions ecosystem")
     if "package-ecosystem: docker" not in text:
         failures.append("dependabot has no docker ecosystem")
+    for name in ("api-sitna", *API_SITNA_HELD):
+        if not re.search(rf"^\s*- dependency-name: {re.escape(name)}\n(?!\s*update-types)", text, re.M):
+            failures.append(f"dependabot does not ignore every {name} update")
     return failures
 
 
@@ -344,15 +347,147 @@ JS_APPS = (
     "sitmun-mobile/sitmun-touristic/package.json",
 )
 
-# Every shared Jest package now has one catalog pin.
-JS_CATALOG_EXCLUDED = ()
+# Each app names these packages with `catalog:`. Their versions live only in pnpm-workspace.yaml.
+CATALOG_SPECIFIERS = {
+    "package.json": ("@playwright/test",),
+    "sitmun-admin/package.json": (
+        "@ag-grid-community/angular",
+        "@ag-grid-community/client-side-row-model",
+        "@ag-grid-community/core",
+        "@ag-grid-community/csv-export",
+        "@ag-grid-community/infinite-row-model",
+        "@ag-grid-community/styles",
+        "@codemirror/lang-sql",
+        "@codemirror/language",
+        "@codemirror/state",
+        "@codemirror/view",
+        "@tiptap/core",
+        "@tiptap/extension-color",
+        "@tiptap/extension-highlight",
+        "@tiptap/extension-image",
+        "@tiptap/extension-link",
+        "@tiptap/extension-table",
+        "@tiptap/extension-table-cell",
+        "@tiptap/extension-table-header",
+        "@tiptap/extension-table-row",
+        "@tiptap/extension-text-align",
+        "@tiptap/extension-text-style",
+        "@tiptap/extension-underline",
+        "@tiptap/pm",
+        "@tiptap/starter-kit",
+        "@types/mocha",
+        "ajv",
+        "codemirror",
+        "echarts",
+        "fast-xml-parser",
+        "js-beautify",
+        "jsdom",
+        "jsonpath",
+        "ngx-echarts",
+        "regex-parser",
+        "sql-formatter",
+        "stacktrace-js",
+        "ts-node",
+    ),
+    "sitmun-viewer/package.json": (
+        "@angular-builders/custom-webpack",
+        "@types/proj4",
+        "copy-webpack-plugin",
+        "dompurify",
+        "draggabilly",
+        "jwt-decode",
+        "meld",
+        "ngx-pagination",
+        "pako",
+        "prettier",
+        "process",
+        "proj4",
+        "url-template",
+        "util",
+        "webpack-cli",
+    ),
+    "sitmun-mobile/sitmun-edition/package.json": (
+        "@capacitor-community/device",
+        "@capacitor/camera",
+        "@capacitor/file-transfer",
+        "@capacitor/filesystem",
+        "@capacitor/network",
+        "cordova-plugin-httpd",
+    ),
+    "sitmun-mobile/sitmun-touristic/package.json": (
+        "@capacitor/ios",
+        "@types/xml2js",
+        "@types/xmldom",
+        "capacitor-native-settings",
+        "jsonpath",
+        "stream",
+        "timers",
+        "xml2js",
+        "xmldom",
+        "xpath",
+    ),
+}
+# Shared through the catalog by more than one app. Versions live only in pnpm-workspace.yaml.
+CATALOG_SHARED = (
+    "@angular/cli",
+    "@angular/core",
+    "@angular-devkit/build-angular",
+    "@babel/core",
+    "@babel/preset-env",
+    "@eslint/js",
+    "@ionic/angular",
+    "@ionic/angular-toolkit",
+    "@ionic/core",
+    "@jest/globals",
+    "@ngx-translate/core",
+    "@ngx-translate/http-loader",
+    "@types/jest",
+    "api-sitna",
+    "babel-jest",
+    "bootstrap",
+    "cesium",
+    "eslint",
+    "eslint-plugin-import",
+    "jest",
+    "jest-environment-jsdom",
+    "jest-preset-angular",
+    "ol",
+    "rxjs",
+    "typescript",
+    "typescript-eslint",
+    "webpack",
+    "zone.js",
+)
+
+# api-sitna depends on exact ol and cesium versions, and its patch and the cesium overrides
+# name exact versions. .github/dependabot.yml ignores these three; move them together by hand.
+API_SITNA_HELD = ("ol", "cesium")
 
 
-def _locked_api_sitna_ol(lock: str) -> str | None:
+def _locked_catalog(lock: str) -> dict[str, str]:
+    specifiers: dict[str, str] = {}
+    name = None
+    in_default = False
+    for line in lock.splitlines():
+        if line == "  default:":
+            in_default = True
+            continue
+        if not in_default:
+            continue
+        if line and not line.startswith("    "):
+            break
+        if line.startswith("    ") and not line.startswith("     "):
+            name = line.strip().rstrip(":").strip("'\"")
+        elif name and line.strip().startswith("specifier:"):
+            specifiers[name] = line.split(":", 1)[1].strip().strip("'\"")
+    return specifiers
+
+
+def _locked_dependency(lock: str, package: str, dependency: str) -> str | None:
     in_block = False
     in_deps = False
     for line in lock.splitlines():
-        if line.startswith("  api-sitna@4.10.0(") and line.endswith(":"):
+        if line.startswith(f"  {package}(") and line.endswith(":"):
             in_block = True
             in_deps = False
             continue
@@ -364,7 +499,7 @@ def _locked_api_sitna_ol(lock: str) -> str | None:
         if line.strip() == "dependencies:":
             in_deps = True
             continue
-        if in_deps and line.startswith("      ol:"):
+        if in_deps and line.startswith(f"      {dependency}:"):
             return line.split(":", 1)[1].strip()
         if in_deps and not line.startswith("      "):
             in_deps = False
@@ -394,56 +529,22 @@ def _failures_js_catalog(_root: Path) -> list[str]:
     ]
     if locks != ["pnpm-lock.yaml"]:
         failures.append(f"pnpm lockfiles: {locks}")
-    catalog = _pnpm_catalog(_read(ROOT / "pnpm-workspace.yaml"))
+    workspace = _read(ROOT / "pnpm-workspace.yaml")
+    catalog = _pnpm_catalog(workspace)
     if not catalog:
         failures.append("root pnpm-workspace.yaml has no catalog")
         return failures
-    if catalog.get("webpack") != "5.112.2":
-        failures.append(f"catalog webpack is {catalog.get('webpack') or 'missing'}, expected 5.112.2")
-    if catalog.get("rxjs") != "7.8.2":
-        failures.append(f"catalog rxjs is {catalog.get('rxjs') or 'missing'}, expected 7.8.2")
-    if catalog.get("@ngx-translate/core") != "18.1.0":
-        failures.append(
-            f"catalog @ngx-translate/core is {catalog.get('@ngx-translate/core') or 'missing'}, expected 18.1.0"
-        )
-    if catalog.get("@ngx-translate/http-loader") != "18.1.0":
-        failures.append(
-            f"catalog @ngx-translate/http-loader is {catalog.get('@ngx-translate/http-loader') or 'missing'}, expected 18.1.0"
-        )
-    if catalog.get("@angular/core") != "22.2.6":
-        failures.append(
-            f"catalog @angular/core is {catalog.get('@angular/core') or 'missing'}, expected 22.2.6"
-        )
-    if catalog.get("typescript") != "6.0.3":
-        failures.append(f"catalog typescript is {catalog.get('typescript') or 'missing'}, expected 6.0.3")
-    if catalog.get("zone.js") != "0.15.1":
-        failures.append(f"catalog zone.js is {catalog.get('zone.js') or 'missing'}, expected 0.15.1")
-    cleared_catalog_pins = {
-        "@angular/cli": "22.2.7",
-        "@angular-devkit/build-angular": "22.2.7",
-        "js-beautify": "2.0.3",
-        "jsdom": "31.0.0",
-        "@babel/preset-env": "8.0.7",
-        "@babel/core": "8.1.2",
-    }
-    for name, expected in cleared_catalog_pins.items():
-        if catalog.get(name) != expected:
-            failures.append(f"catalog {name} is {catalog.get(name) or 'missing'}, expected {expected}")
-    if catalog.get("api-sitna") != "4.10.0":
-        failures.append(f"catalog api-sitna is {catalog.get('api-sitna') or 'missing'}, expected 4.10.0")
-    if catalog.get("ol") != "10.9.0":
-        failures.append(f"catalog ol is {catalog.get('ol') or 'missing'}, expected 10.9.0")
-    if catalog.get("bootstrap") != "5.3.7":
-        failures.append(f"catalog bootstrap is {catalog.get('bootstrap') or 'missing'}, expected 5.3.7")
-    eslint_pins = {
-        "eslint": "9.39.5",
-        "@eslint/js": "9.39.5",
-        "typescript-eslint": "8.72.2",
-        "eslint-plugin-import": "2.32.0",
-    }
-    for name, expected in eslint_pins.items():
-        if catalog.get(name) != expected:
-            failures.append(f"catalog {name} is {catalog.get(name) or 'missing'}, expected {expected}")
+    lock = _read(ROOT / "pnpm-lock.yaml")
+    shared = set(CATALOG_SHARED).union(*CATALOG_SPECIFIERS.values())
+    for name in sorted(shared - catalog.keys()):
+        failures.append(f"catalog is missing {name}")
+    locked = _locked_catalog(lock)
+    for name in sorted(catalog.keys() | locked.keys()):
+        if catalog.get(name) != locked.get(name):
+            failures.append(
+                f"pnpm-lock.yaml catalog {name} is {locked.get(name) or 'missing'}, "
+                f"pnpm-workspace.yaml has {catalog.get(name) or 'missing'}"
+            )
     for retired in ("eslint-plugin-prefer-arrow", "eslint-plugin-jsdoc"):
         if retired in catalog:
             failures.append(f"catalog still pins unused {retired}")
@@ -453,199 +554,33 @@ def _failures_js_catalog(_root: Path) -> list[str]:
     ):
         if not (ROOT / rel).is_file():
             failures.append(f"{rel} is missing")
-    jest_pins = {
-        "jest": "30.5.2",
-        "@types/jest": "30.0.0",
-        "babel-jest": "30.5.2",
-        "jest-preset-angular": "17.0.3",
-        "jest-environment-jsdom": "30.5.2",
-        "@jest/globals": "30.5.2",
-    }
-    for name, expected in jest_pins.items():
-        if catalog.get(name) != expected:
-            failures.append(f"catalog {name} is {catalog.get(name) or 'missing'}, expected {expected}")
-    ionic_pins = {
-        "@ionic/angular": "8.6.2",
-        "@ionic/core": "8.6.2",
-        "@ionic/angular-toolkit": "12.2.0",
-    }
-    for name, expected in ionic_pins.items():
-        if catalog.get(name) != expected:
-            failures.append(f"catalog {name} is {catalog.get(name) or 'missing'}, expected {expected}")
-    remaining_pins = {
-        "@ag-grid-community/angular": "32.3.9",
-        "@ag-grid-community/client-side-row-model": "32.3.9",
-        "@ag-grid-community/core": "32.3.9",
-        "@ag-grid-community/csv-export": "32.3.9",
-        "@ag-grid-community/infinite-row-model": "32.3.9",
-        "@ag-grid-community/styles": "32.3.9",
-        "@angular-builders/custom-webpack": "22.0.1",
-        "@capacitor-community/device": "8.0.0",
-        "@capacitor/camera": "8.2.6",
-        "@capacitor/file-transfer": "2.0.6",
-        "@capacitor/filesystem": "8.1.5",
-        "@capacitor/ios": "8.6.0",
-        "@capacitor/network": "8.0.1",
-        "@codemirror/lang-sql": "6.10.0",
-        "@codemirror/language": "6.13.1",
-        "@codemirror/state": "6.5.2",
-        "@codemirror/view": "6.38.1",
-        "@playwright/test": "1.65.0",
-        "@tiptap/core": "2.27.3",
-        "@tiptap/extension-color": "2.27.3",
-        "@tiptap/extension-highlight": "2.27.3",
-        "@tiptap/extension-image": "2.27.3",
-        "@tiptap/extension-link": "2.27.3",
-        "@tiptap/extension-table": "2.27.3",
-        "@tiptap/extension-table-cell": "2.27.3",
-        "@tiptap/extension-table-header": "2.27.3",
-        "@tiptap/extension-table-row": "2.27.3",
-        "@tiptap/extension-text-align": "2.27.3",
-        "@tiptap/extension-text-style": "2.27.3",
-        "@tiptap/extension-underline": "2.27.3",
-        "@tiptap/pm": "2.27.3",
-        "@tiptap/starter-kit": "2.27.3",
-        "@types/mocha": "10.0.10",
-        "@types/proj4": "2.5.2",
-        "@types/xml2js": "0.4.14",
-        "@types/xmldom": "0.1.34",
-        "ajv": "8.20.0",
-        "capacitor-native-settings": "8.2.0",
-        "codemirror": "6.0.1",
-        "copy-webpack-plugin": "14.0.0",
-        "cordova-plugin-httpd": "0.9.3",
-        "dompurify": "3.4.17",
-        "draggabilly": "2.4.1",
-        "echarts": "5.6.0",
-        "fast-xml-parser": "5.8.0",
-        "jsonpath": "1.3.0",
-        "jwt-decode": "3.1.2",
-        "meld": "1.3.2",
-        "ngx-echarts": "19.0.0",
-        "ngx-pagination": "6.0.3",
-        "pako": "2.2.0",
-        "prettier": "3.9.10",
-        "process": "0.11.10",
-        "proj4": "2.22.0",
-        "regex-parser": "2.3.1",
-        "sql-formatter": "15.9.0",
-        "stacktrace-js": "2.0.2",
-        "stream": "0.0.3",
-        "timers": "0.1.1",
-        "ts-node": "10.9.2",
-        "url-template": "3.1.1",
-        "util": "0.12.5",
-        "webpack-cli": "6.0.1",
-        "xml2js": "0.4.23",
-        "xmldom": "0.6.0",
-        "xpath": "0.0.34",
-    }
-    for name, expected in remaining_pins.items():
-        if catalog.get(name) != expected:
-            failures.append(f"catalog {name} is {catalog.get(name) or 'missing'}, expected {expected}")
-    catalog_specifiers = {
-        "package.json": ("@playwright/test",),
-        "sitmun-admin/package.json": (
-            "@ag-grid-community/angular",
-            "@ag-grid-community/client-side-row-model",
-            "@ag-grid-community/core",
-            "@ag-grid-community/csv-export",
-            "@ag-grid-community/infinite-row-model",
-            "@ag-grid-community/styles",
-            "@codemirror/lang-sql",
-            "@codemirror/language",
-            "@codemirror/state",
-            "@codemirror/view",
-            "@tiptap/core",
-            "@tiptap/extension-color",
-            "@tiptap/extension-highlight",
-            "@tiptap/extension-image",
-            "@tiptap/extension-link",
-            "@tiptap/extension-table",
-            "@tiptap/extension-table-cell",
-            "@tiptap/extension-table-header",
-            "@tiptap/extension-table-row",
-            "@tiptap/extension-text-align",
-            "@tiptap/extension-text-style",
-            "@tiptap/extension-underline",
-            "@tiptap/pm",
-            "@tiptap/starter-kit",
-            "@types/mocha",
-            "ajv",
-            "codemirror",
-            "echarts",
-            "fast-xml-parser",
-            "js-beautify",
-            "jsdom",
-            "jsonpath",
-            "ngx-echarts",
-            "regex-parser",
-            "sql-formatter",
-            "stacktrace-js",
-            "ts-node",
-        ),
-        "sitmun-viewer/package.json": (
-            "@angular-builders/custom-webpack",
-            "@types/proj4",
-            "copy-webpack-plugin",
-            "dompurify",
-            "draggabilly",
-            "jwt-decode",
-            "meld",
-            "ngx-pagination",
-            "pako",
-            "prettier",
-            "process",
-            "proj4",
-            "url-template",
-            "util",
-            "webpack-cli",
-        ),
-        "sitmun-mobile/sitmun-edition/package.json": (
-            "@capacitor-community/device",
-            "@capacitor/camera",
-            "@capacitor/file-transfer",
-            "@capacitor/filesystem",
-            "@capacitor/network",
-            "cordova-plugin-httpd",
-        ),
-        "sitmun-mobile/sitmun-touristic/package.json": (
-            "@capacitor/ios",
-            "@types/xml2js",
-            "@types/xmldom",
-            "capacitor-native-settings",
-            "jsonpath",
-            "stream",
-            "timers",
-            "xml2js",
-            "xmldom",
-            "xpath",
-        ),
-    }
-    for rel, names in catalog_specifiers.items():
+    for rel, names in CATALOG_SPECIFIERS.items():
         specs = _package_specs(json.loads(_read(ROOT / rel)))
         for name in names:
             if specs.get(name) != "catalog:":
                 failures.append(f"{rel} {name} is {specs.get(name) or 'missing'}, expected catalog:")
+    api_sitna = f"api-sitna@{catalog.get('api-sitna')}"
+    for name in API_SITNA_HELD:
+        resolved = _locked_dependency(lock, api_sitna, name)
+        if resolved != catalog.get(name):
+            failures.append(f"locked {api_sitna} depends on {name} {resolved or 'missing'}, catalog has {catalog.get(name)}")
+    if f"{api_sitna}: patches/{api_sitna}.patch" not in workspace:
+        failures.append(f"pnpm-workspace.yaml does not patch {api_sitna}")
+    if not (ROOT / f"patches/{api_sitna}.patch").is_file():
+        failures.append(f"patches/{api_sitna}.patch is missing")
+    if "COPY patches/" not in _read(ROOT / "docker/front/Dockerfile"):
+        failures.append("docker/front/Dockerfile does not copy patches/")
+    if "patches" not in _read(ROOT / "e2e/scripts/e2e-mobile-android.mjs"):
+        failures.append("e2e-mobile-android.mjs does not copy patches/")
+    cesium = f"cesium@{catalog.get('cesium')}"
+    for engine in ("@cesium/engine", "@cesium/widgets"):
+        if f"{cesium}>{engine}:" not in lock:
+            failures.append(f"{cesium} has no {engine} override")
     touristic = json.loads(_read(ROOT / "sitmun-mobile/sitmun-touristic/package.json"))
     if not str(touristic.get("scripts", {}).get("test", "")).startswith("jest"):
         failures.append("sitmun-touristic test script is not jest")
     if "karma" in touristic.get("devDependencies", {}):
         failures.append("sitmun-touristic still depends on karma")
-    locked_ol = _locked_api_sitna_ol(_read(ROOT / "pnpm-lock.yaml"))
-    if locked_ol != "10.9.0":
-        failures.append(f"locked api-sitna@4.10.0 depends on ol {locked_ol or 'missing'}, expected 10.9.0")
-    if "api-sitna@4.10.0:" not in _read(ROOT / "pnpm-workspace.yaml"):
-        failures.append("pnpm-workspace.yaml does not patch api-sitna@4.10.0")
-    if "COPY patches/" not in _read(ROOT / "docker/front/Dockerfile"):
-        failures.append("docker/front/Dockerfile does not copy patches/")
-    if "patches" not in _read(ROOT / "e2e/scripts/e2e-mobile-android.mjs"):
-        failures.append("e2e-mobile-android.mjs does not copy patches/")
-    lock = _read(ROOT / "pnpm-lock.yaml")
-    if "cesium@1.142.0>@cesium/engine: 26.0.0" not in lock:
-        failures.append("cesium@1.142.0 must use @cesium/engine 26.0.0")
-    if "cesium@1.142.0>@cesium/widgets: 16.0.0" not in lock:
-        failures.append("cesium@1.142.0 must use @cesium/widgets 16.0.0")
     viewer_pkg = _read(ROOT / "sitmun-viewer/package.json")
     for script in (
         "patch-printmap-logo.js",
@@ -655,9 +590,6 @@ def _failures_js_catalog(_root: Path) -> list[str]:
     ):
         if script in viewer_pkg:
             failures.append(f"sitmun-viewer/package.json still runs {script}")
-    for name in JS_CATALOG_EXCLUDED:
-        if name in catalog:
-            failures.append(f"catalog must not unify {name} while app versions differ")
     if "api-sitna@4.9.1" in _read(ROOT / "sitmun-viewer/tsconfig.app.json"):
         failures.append("sitmun-viewer/tsconfig.app.json hardcodes api-sitna@4.9.1")
     webpack_config = _read(ROOT / "sitmun-viewer/webpack.config.js")

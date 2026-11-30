@@ -8,7 +8,12 @@ updates:
     # Majors only. Patches and minors still open.
     # Angular and its build, lint, and Jest packages move as one migration.
     # TipTap 2, ECharts 5, and ngx-echarts 19 each break their own API on a major.
+    # api-sitna pins exact ol and cesium versions, and its patch and the cesium
+    # overrides name those versions. Move the three together by hand.
     ignore:
+      - dependency-name: api-sitna
+      - dependency-name: ol
+      - dependency-name: cesium
       - dependency-name: "@angular/*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@angular-devkit/*"

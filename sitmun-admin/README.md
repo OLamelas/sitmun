@@ -44,7 +44,7 @@ Covered browser flows run from the repo root: `pnpm run e2e`.
 | Configuration | Environment file | API URL | Source maps |
 |---------------|------------------|---------|-------------|
 | `development` | `environment.ts` | `http://localhost:9000/backend` | yes |
-| `docker-dev` | `environment.ts` (no replacement) | `http://localhost:9000/backend` | yes |
+| `docker-dev` | `environment.docker-dev.ts` | `backend` beside the app, from `<base href>` | yes |
 | `production` | `environment.prod.ts` | `/backend` | no |
 | `e2e` | `environment.e2e.ts` | `/backend` | yes |
 

@@ -39,7 +39,7 @@ pnpm ci --filter ./sitmun-viewer...
 | Configuration | Environment file | Source maps |
 | --- | --- | --- |
 | `development` | `environment.ts` (`apiUrl` `http://localhost:9000/backend`) | yes |
-| `docker-dev` | `environment.ts` (no `fileReplacements`) | yes |
+| `docker-dev` | `environment.docker-dev.ts` (`apiUrl` is `backend` beside the app, from `<base href>`) | yes |
 | `e2e` | `environment.e2e.ts` (`apiUrl` `/backend`) | yes |
 | `production` | `environment.prod.ts` (committed `apiUrl` `/backend`) | no |
 

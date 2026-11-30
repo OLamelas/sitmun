@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Stack
 
+- **Compose**: A development `front` image (`ENVIRONMENT=development`, the default) works on any `LOCAL_PORT`. Its admin and viewer called `http://localhost:9000/backend`, so on another port the admin stayed on "The server is still starting". The Angular `docker-dev` configuration now compiles `environment.docker-dev.ts`, which takes the backend path from `<base href>`. See `sitmun-admin/CHANGELOG.md` and `sitmun-viewer/CHANGELOG.md`.
 - **Images**: The ghcr.io package pages of `front`, `backend`, `proxy`, and `mbtiles` show a description, licence, source, and documentation link ([#383](https://github.com/sitmun/sitmun/issues/383)). The 1.3.0 packages change only if their tags are published again.
 - **Compose**: `compose.yaml` forwards `SITMUN_CLIENT_UNSAFE_ALLOWED_HOSTS` to the backend and the proxy. In 1.3.0 the variable never reached either container, so a value in `.env` had no effect and self-signed upstream servers kept failing the certificate check ([#378](https://github.com/sitmun/sitmun/issues/378)).
 - **Setup**: `setup.sh` and `setup.ps1` add a newline before appending a missing secret when `.env` does not end with one. The first secret was joined to the last line, for example `COMPOSE_PROFILES=postgresSITMUN_USER_SECRET=…`, which broke that line and left the secret unset ([#390](https://github.com/sitmun/sitmun/issues/390)). `tools/tests/test_setup_compose_secrets.sh` checks both scripts; the `setup.ps1` case needs `pwsh`.

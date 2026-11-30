@@ -476,3 +476,71 @@ databaseChangeLog:
                   RAISE_APPLICATION_ERROR(-20002, 'shared geo_styid on cartography ids ' || shared_styles);
                 END IF;
               END;
+  - changeSet:
+      id: 1.3.1-358-geoinfo-fk-indexes-oracle
+      author: sitmun
+      logicalFilePath: master.xml
+      dbms: oracle
+      comment: >
+        Index every foreign key that points at STM_GEOINFO. Without the index, Oracle locks the whole
+        child table to delete a cartography, and concurrent deletes deadlock with ORA-00060 (#358).
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              DECLARE
+                TYPE names IS TABLE OF VARCHAR2(30);
+                tabs names := names('STM_AVAIL_GI', 'STM_FIL_GI', 'STM_GGI_GI', 'STM_LOG', 'STM_PAR_GI',
+                                    'STM_PAR_GS', 'STM_PAR_SGI', 'STM_STY_GI', 'STM_TASK', 'STM_TREE_NOD');
+                cols names := names('AGI_GIID', 'FGI_GIID', 'GGG_GIID', 'LOG_GIID', 'PGI_GIID',
+                                    'GS_GEOID', 'PSG_GIID', 'SGI_GIID', 'TAS_GIID', 'TNO_GIID');
+                idxs names := names('STM_AGI_IX_GIID', 'STM_FGI_IX_GIID', 'STM_GGG_IX_GIID', 'STM_LOG_IX_GIID',
+                                    'STM_PGI_IX_GIID', 'STM_GS_IX_GEOID', 'STM_PSG_IX_GIID', 'STM_SGI_IX_GIID',
+                                    'STM_TAS_IX_GIID', 'STM_TNO_IX_GIID');
+                present NUMBER;
+              BEGIN
+                FOR i IN 1 .. tabs.COUNT LOOP
+                  -- Any index that leads with the column already spares the table lock.
+                  SELECT COUNT(*) INTO present FROM user_ind_columns
+                  WHERE table_name = tabs(i) AND column_name = cols(i) AND column_position = 1;
+                  IF present = 0 THEN
+                    EXECUTE IMMEDIATE 'CREATE INDEX ' || idxs(i) || ' ON ' || tabs(i) || ' (' || cols(i) || ')';
+                  END IF;
+                END LOOP;
+              END;
+  - changeSet:
+      id: 1.3.1-358-geoinfo-fk-indexes-postgresql
+      author: sitmun
+      logicalFilePath: master.xml
+      dbms: postgresql
+      comment: >
+        Index every foreign key that points at STM_GEOINFO, as on Oracle. Without the index, deleting
+        a cartography reads each child table in full to check that no row still points at it.
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              DO $$
+              DECLARE
+                tabs text[] := ARRAY['stm_avail_gi', 'stm_fil_gi', 'stm_ggi_gi', 'stm_log', 'stm_par_gi',
+                                     'stm_par_gs', 'stm_par_sgi', 'stm_sty_gi', 'stm_task', 'stm_tree_nod'];
+                cols text[] := ARRAY['agi_giid', 'fgi_giid', 'ggg_giid', 'log_giid', 'pgi_giid',
+                                     'gs_geoid', 'psg_giid', 'sgi_giid', 'tas_giid', 'tno_giid'];
+                idxs text[] := ARRAY['stm_agi_ix_giid', 'stm_fgi_ix_giid', 'stm_ggg_ix_giid', 'stm_log_ix_giid',
+                                     'stm_pgi_ix_giid', 'stm_gs_ix_geoid', 'stm_psg_ix_giid', 'stm_sgi_ix_giid',
+                                     'stm_tas_ix_giid', 'stm_tno_ix_giid'];
+              BEGIN
+                FOR i IN 1 .. array_length(tabs, 1) LOOP
+                  -- Any index that leads with the column serves the foreign key check.
+                  IF NOT EXISTS (
+                    SELECT 1 FROM pg_index x
+                    JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = x.indkey[0]
+                    WHERE x.indrelid = to_regclass(tabs[i]) AND a.attname = cols[i]
+                  ) THEN
+                    EXECUTE format('CREATE INDEX %I ON %I (%I)', idxs[i], tabs[i], cols[i]);
+                  END IF;
+                END LOOP;
+              END
+              $$;

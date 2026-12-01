@@ -26,8 +26,9 @@
 # SITMUN_DB_IMAGE_CHECK_ONLY=1 installs and reports without keeping an image.
 # Saving an Oracle 11 image under emulation takes longer than the install.
 #
-# oracle-11 and oracle-21 are amd64 only: on macOS they run, and their images
-# stay, in the Colima oracle-xe profile.
+# oracle-11 and oracle-21 are amd64 only. On macOS the Colima oracle-xe profile
+# runs their database and nothing else, so this script refuses them there; use
+# tools/bin/check_release_installs.sh.
 set -uo pipefail
 
 USAGE="usage: postgres-12|postgres-16|oracle-23|oracle-21|oracle-11 <version|commit> [image-name]"
@@ -52,7 +53,9 @@ case "$ENGINE" in
   *) echo "$USAGE" >&2; exit 2 ;;
 esac
 if [[ "$ENGINE" == oracle-11 || "$ENGINE" == oracle-21 ]] && [[ "$(uname -s)" == "Darwin" ]]; then
-  DOCKER=(colima ssh --profile oracle-xe -- sudo docker)
+  echo "$ENGINE on macOS: Colima runs the database only, not Liquibase, the backend or docker commit." >&2
+  echo "Check installs with: bash tools/bin/check_release_installs.sh $ENGINE $VERSION" >&2
+  exit 2
 fi
 TREE="profiles/$PROFILE/liquibase"
 

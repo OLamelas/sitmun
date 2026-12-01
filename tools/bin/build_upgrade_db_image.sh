@@ -18,7 +18,7 @@
 # picks the Liquibase context. The default is dev, the one their application.yml
 # sets: prod stops at changeset 4, whose STM_USER.csv has a USE_GENERIC column the
 # schema lacks. 1.3.0 is installed by its published backend image, as
-# test_liquibase_upgrade_from_1.3.0.sh does.
+# test_liquibase_upgrade_from_old_releases.sh does for 1.3.0.
 #
 # A commit instead of a version installs that commit's profile changelog with
 # Liquibase 4.31.1; the third argument names the image (sitmun-db:<name>-<engine>).

@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
-# Upgrade a tagged source database to the shipped 1.3.0 master.
-# Usage: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh postgres-16 [1.2.9]
-#        bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-11 1.2.9 stopped-22c
-#        bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-11 1.2.9 from-1.2.3
+# Upgrade 1.2.9 with this tree's backend and check what the 1.2.9 to 1.3.0 steps keep:
+# a Catalan default, partner rows, code lists and literals, the 1.2.9 checksums.
+# Usage: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh postgres-16|postgres-12|oracle-23
+# Installing and upgrading every release, 1.2.9 included, on every server is
+# test_liquibase_upgrade_from_old_releases.sh.
 # SITMUN_SOURCE_LIQUIBASE=4.29 seeds with that Liquibase instead of the one the release shipped.
 set -uo pipefail
 
-ENGINE="${1:?usage: postgres-16|postgres-12|oracle-23|oracle-21|oracle-11 [source-tag]}"
-SOURCE="${2:-1.2.9}"
+ENGINE="${1:?usage: postgres-16|postgres-12|oracle-23}"
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-TAG_129="legacy/sitmun-application-stack/sitmun-application-stack/${SOURCE}"
-TAG_127="legacy/sitmun-application-stack/sitmun-application-stack/1.2.7"
-TAG_123="legacy/sitmun-application-stack/sitmun-application-stack/1.2.3"
+TAG_129="legacy/sitmun-application-stack/sitmun-application-stack/1.2.9"
 MASTER="$REPO_ROOT/profiles/postgres/liquibase/master.xml"
 PROFILE=postgres
 DB_USER=sitmun3
@@ -27,16 +25,10 @@ case "$ENGINE" in
   postgres-16) IMAGE=postgres:16-alpine; PORT=25460; KIND=postgres; LIQUIBASE_PROFILE=postgres; SPRING_PROFILE=postgres; MASTER="$REPO_ROOT/profiles/postgres/liquibase/master.xml" ;;
   postgres-12) IMAGE=postgres:12-alpine; PORT=25461; KIND=postgres; LIQUIBASE_PROFILE=postgres; SPRING_PROFILE=postgres; MASTER="$REPO_ROOT/profiles/postgres/liquibase/master.xml" ;;
   oracle-23) IMAGE=gvenzl/oracle-free:23-slim; PORT=15230; KIND=oracle; LIQUIBASE_PROFILE=oracle; SPRING_PROFILE=oracle; MASTER="$REPO_ROOT/profiles/oracle/liquibase/master.xml" ;;
-  oracle-21) IMAGE=gvenzl/oracle-xe:21-slim; PORT=15231; KIND=oracle; LIQUIBASE_PROFILE=oracle; SPRING_PROFILE=oracle; MASTER="$REPO_ROOT/profiles/oracle/liquibase/master.xml" ;;
-  oracle-11) IMAGE=gvenzl/oracle-xe:11; PORT=15232; KIND=oracle11; LIQUIBASE_PROFILE=oracle; SPRING_PROFILE=oracle-11; MASTER="$REPO_ROOT/profiles/oracle/liquibase/master.xml" ;;
   *) echo "unknown engine $ENGINE" >&2; exit 2 ;;
 esac
 
-if [[ "$KIND" == "oracle11" || "$ENGINE" == "oracle-21" ]] && [[ "$(uname -s)" == "Darwin" ]]; then
-  DOCKER=(colima ssh --profile oracle-xe -- sudo docker)
-else
-  DOCKER=(docker)
-fi
+DOCKER=(docker)
 
 CONTAINER="sitmun-upgrade-129-${ENGINE}"
 NETWORK="sitmun_up_129_${ENGINE//-/}"
@@ -48,16 +40,8 @@ BACKEND_PID=""
 # backend port 9011, so an overlap replaces the other run's database.
 LOCK="${SITMUN_UPGRADE_LOCK:-/tmp/sitmun-upgrade-harness.lock}"
 
-# The Liquibase CLI runs in this machine's Docker. When the database is in Colima,
-# an emulated JVM there is several times slower, so the CLI reaches it through the
-# published port instead of the container network.
-if [[ "${DOCKER[0]}" == "colima" ]]; then
-  LIQUIBASE=(docker run --rm --add-host=host.docker.internal:host-gateway)
-  DB_ADDRESS="host.docker.internal:${PORT}"
-else
-  LIQUIBASE=(docker run --rm --network "$NETWORK")
-  DB_ADDRESS="${CONTAINER}:$([[ "$KIND" == "postgres" ]] && echo 5432 || echo 1521)"
-fi
+LIQUIBASE=(docker run --rm --network "$NETWORK")
+DB_ADDRESS="${CONTAINER}:$([[ "$KIND" == "postgres" ]] && echo 5432 || echo 1521)"
 
 container_rm() { "${DOCKER[@]}" rm -f "$CONTAINER" >/dev/null 2>&1 || true; }
 network_rm() { "${DOCKER[@]}" network rm "$NETWORK" >/dev/null 2>&1 || true; }
@@ -96,7 +80,6 @@ sql_count() {
     "${DOCKER[@]}" exec "$CONTAINER" psql -U "$DB_USER" -d sitmun3 -tAc "$1" | tr -d '[:space:]'
   else
     local service=sitmun3
-    [[ "$KIND" == "oracle11" ]] && service=XE
     printf 'SET HEADING OFF FEEDBACK OFF PAGESIZE 0\n%s;\nEXIT\n' "$1" \
       | "${DOCKER[@]}" exec -i "$CONTAINER" sqlplus -s "${DB_USER}/${DB_PASS}@//localhost:1521/${service}" \
       | tr -d '[:space:]'
@@ -119,8 +102,6 @@ shipped_liquibase() {
   esac
 }
 
-# A third argument, legacy, prepares a release before 1.2.7 as the tag to HEAD
-# harness does: its CSVs quoted and, below Oracle 23, its boolean literals rewritten.
 apply_tag() {
   local tag="$1" dest="$2"
   local version
@@ -129,26 +110,14 @@ apply_tag() {
   mkdir -p "$dest"
   git -C "$REPO_ROOT" archive "$tag" "profiles/$LIQUIBASE_PROFILE/liquibase" | tar -x -C "$dest"
   local changelog="$dest/profiles/$LIQUIBASE_PROFILE/liquibase"
-  if [[ "${3:-}" == "legacy" ]]; then
-    python3 "$REPO_ROOT/tools/bin/prepare_extracted_liquibase.py" --csv-width "$changelog"
-    if [[ "$ENGINE" != "oracle-23" ]]; then
-      python3 "$REPO_ROOT/tools/bin/prepare_extracted_liquibase.py" --oracle-booleans "$changelog" >/dev/null
-    fi
-  fi
   local url
   if [[ "$KIND" == "postgres" ]]; then
     url="jdbc:postgresql://${DB_ADDRESS}/sitmun3"
-  elif [[ "$KIND" == "oracle11" ]]; then
-    url="jdbc:oracle:thin:@//${DB_ADDRESS}/XE"
   else
     url="jdbc:oracle:thin:@//${DB_ADDRESS}/sitmun3"
   fi
   echo "── Liquibase $version: $tag ──"
-  local lb=( "${LIQUIBASE[@]}" )
-  if [[ "$KIND" == "oracle11" ]]; then
-    lb+=(-e "JAVA_TOOL_OPTIONS=-Doracle.jdbc.timezoneAsRegion=false")
-  fi
-  "${lb[@]}" \
+  "${LIQUIBASE[@]}" \
     -v "$changelog:/usr/src/config/liquibase:ro" \
     "liquibase/liquibase:$version" \
     --search-path=/usr/src/config/liquibase \
@@ -176,10 +145,7 @@ start_db() {
     done
   else
     "${DOCKER[@]}" pull "$IMAGE" >/dev/null
-    local env=(-e ORACLE_PASSWORD=password -e APP_USER="$DB_USER" -e APP_USER_PASSWORD="$DB_PASS")
-    if [[ "$KIND" != "oracle11" ]]; then
-      env+=(-e ORACLE_DATABASE=sitmun3)
-    fi
+    local env=(-e ORACLE_PASSWORD=password -e APP_USER="$DB_USER" -e APP_USER_PASSWORD="$DB_PASS" -e ORACLE_DATABASE=sitmun3)
     "${DOCKER[@]}" run -d --name "$CONTAINER" --network "$NETWORK" -p "${PORT}:1521" \
       "${env[@]}" "$IMAGE" >/dev/null
     for _ in $(seq 1 180); do
@@ -199,8 +165,6 @@ boot_backend() {
   local url
   if [[ "$KIND" == "postgres" ]]; then
     url="jdbc:postgresql://127.0.0.1:${PORT}/sitmun3"
-  elif [[ "$KIND" == "oracle11" ]]; then
-    url="jdbc:oracle:thin:@//127.0.0.1:${PORT}/XE"
   else
     url="jdbc:oracle:thin:@//127.0.0.1:${PORT}/sitmun3"
   fi
@@ -239,7 +203,6 @@ run_sql_file() {
     "${DOCKER[@]}" exec -i "$CONTAINER" psql -U "$DB_USER" -d sitmun3 -v ON_ERROR_STOP=1 <"$file"
   else
     local service=sitmun3
-    [[ "$KIND" == "oracle11" ]] && service=XE
     "${DOCKER[@]}" exec -i "$CONTAINER" bash -c "sqlplus -s ${DB_USER}/${DB_PASS}@//localhost:1521/${service}" <"$file"
   fi
 }
@@ -288,45 +251,6 @@ assert_duplicate_literal_merged() {
   fi
 }
 
-run_stopped_at_22c() {
-  if [[ "$ENGINE" != "oracle-11" && "$ENGINE" != "oracle-21" ]]; then
-    echo "stopped-22c runs on oracle-11 or oracle-21" >&2
-    exit 2
-  fi
-  echo "── $ENGINE: unmodified 1.2.9 stops at changeset 22c ──"
-  start_db
-  local apply_output apply_rc
-  apply_output=$(apply_tag "$TAG_129" "$TMP/129" 2>&1)
-  apply_rc=$?
-  printf '%s\n' "$apply_output"
-  if [[ "$apply_rc" -eq 0 ]]; then
-    fail "unmodified 1.2.9 installed"
-  elif printf '%s\n' "$apply_output" | grep -q "22c_document_export_codelists"; then
-    ok "unmodified 1.2.9 stopped at changeset 22c"
-  else
-    fail "unmodified 1.2.9 failed before changeset 22c"
-  fi
-  local present_22 absent_22c absent_23
-  present_22=$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE id = '22_map_image_task_type'")
-  absent_22c=$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE id = '22c_document_export_codelists'")
-  absent_23=$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE id = '23_document_export_tasks'")
-  if [[ "$present_22" == "1" && "$absent_22c" == "0" && "$absent_23" == "0" ]]; then
-    ok "changelog has changeset 22 and not 22c or 23"
-  else
-    fail "changelog 22=$present_22 22c=$absent_22c 23=$absent_23"
-  fi
-  inject_duplicate_literal
-  boot_backend
-  if wait_health; then
-    ok "stopped-at-22c upgrade health is UP"
-  else
-    fail "stopped-at-22c upgrade health did not come up"
-    tail -60 "$BACKEND_LOG" || true
-  fi
-  assert_duplicate_literal_merged
-  assert_hop_executed
-  stop_backend
-}
 
 schema_filename() {
   if [[ "$KIND" == "postgres" ]]; then
@@ -380,181 +304,11 @@ assert_hop_executed() {
   fi
 }
 
-# The boolean rewrite changes the 1.2.3 sitmun:1 checksum. Record the one an
-# unmodified 1.2.3 records, which 1.2.9 accepts.
-seed_123() {
-  start_db
-  apply_tag "$TAG_123" "$TMP/123" legacy || { fail "1.2.3 did not install"; return 1; }
-  printf "UPDATE databasechangelog SET md5sum = '9:99cf8d3a597aeccf7d77f7a7e417469c' WHERE id = '1' AND author = 'sitmun';\nCOMMIT;\nEXIT\n" >"$TMP/md5.sql"
-  run_sql_file "$TMP/md5.sql" >/dev/null
-}
-
-upgrade_to_head() {
-  local label="$1"
-  boot_backend
-  if wait_health; then
-    ok "$label: upgraded database health is UP"
-  else
-    fail "$label: upgraded database health did not come up"
-    tail -60 "$BACKEND_LOG" || true
-  fi
-  stop_backend
-  assert_hop_executed
-  local seq top
-  seq=$(sql_count "SELECT seq_count FROM stm_sequence WHERE seq_name = 'TRA_ID'")
-  top=$(sql_count "SELECT MAX(tra_id) FROM stm_translation")
-  if [[ -n "$seq" && -n "$top" && "$seq" -gt "$top" ]]; then
-    ok "$label: TRA_ID counter $seq is past the highest id $top"
-  else
-    fail "$label: TRA_ID counter=$seq highest id=$top"
-  fi
-}
-
-# 1.2.2 and 1.2.3 numbered STM_TRANSLATION differently from later releases, and the 1.2.9
-# release stopped on them with ORA-00001 (#152). The upgrade loads no translation seed.
-run_from_123() {
-  if [[ "$KIND" == "postgres" ]]; then
-    echo "from-1.2.3 runs on Oracle" >&2
-    exit 2
-  fi
-  SERVICE=sitmun3
-  [[ "$KIND" == "oracle11" ]] && SERVICE=XE
-  echo "── $ENGINE: 1.2.3 upgrades through releases/1.2.8.yaml ──"
-  seed_123 || return
-  local before duplicates
-  before=$(sql_count "SELECT COUNT(*) FROM stm_translation")
-  upgrade_to_head "1.2.3"
-  duplicates=$(sql_count "SELECT COUNT(*) FROM (SELECT tra_eleid, tra_column, tra_lanid FROM stm_translation GROUP BY tra_eleid, tra_column, tra_lanid HAVING COUNT(*) > 1)")
-  if [[ "$duplicates" == "0" && "$(sql_count "SELECT COUNT(*) FROM stm_translation")" -ge "$before" ]]; then
-    ok "1.2.3: the $before translations it had are kept and none is duplicated"
-  else
-    fail "1.2.3: translations before=$before duplicates=$duplicates"
-  fi
-}
 
 echo "── Build backend jar ──"
 (cd "$REPO_ROOT" && ./gradlew --no-daemon -q :sitmun-backend:bootJar) || { echo "bootJar failed" >&2; exit 1; }
 JAR=$(ls -t "$REPO_ROOT"/sitmun-backend/build/libs/*.jar | grep -v -- '-plain\.jar$' | head -1)
 
-if [[ "${3:-}" == "from-1.2.3" ]]; then
-  run_from_123
-  echo ""
-  printf " Results: %d passed, %d failed\n" "$PASS" "$FAIL"
-  [[ "$FAIL" -eq 0 ]]
-  exit
-fi
-
-if [[ "${3:-}" == "stopped-22c" ]]; then
-  run_stopped_at_22c
-  echo ""
-  printf " Results: %d passed, %d failed\n" "$PASS" "$FAIL"
-  [[ "$FAIL" -eq 0 ]]
-  exit
-fi
-
-echo "── $ENGINE: a database that is not 1.2.8 must be refused ──"
-start_db
-if [[ "$KIND" == "postgres" ]]; then
-  "${DOCKER[@]}" exec "$CONTAINER" psql -U "$DB_USER" -d sitmun3 -v ON_ERROR_STOP=1 \
-    -c "CREATE TABLE stm_app (app_id integer PRIMARY KEY);"
-else
-  service=sitmun3
-  [[ "$KIND" == "oracle11" ]] && service=XE
-  printf 'CREATE TABLE stm_app (app_id NUMBER PRIMARY KEY);\nEXIT\n' \
-    | "${DOCKER[@]}" exec -i "$CONTAINER" sqlplus -s "${DB_USER}/${DB_PASS}@//localhost:1521/${service}"
-fi
-before=0
-boot_backend
-refused=0
-for _ in $(seq 1 40); do
-  if grep -q "upgrade to 1.2.8 first" "$BACKEND_LOG"; then
-    refused=1
-    break
-  fi
-  if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
-    break
-  fi
-  sleep 3
-done
-stop_backend
-after=$(sql_count "SELECT COUNT(*) FROM databasechangelog" 2>/dev/null || echo 0)
-if [[ "$refused" == "1" && "$after" == "$before" ]]; then
-  ok "non-1.2.8 database refused and changelog stayed at $after rows"
-else
-  fail "non-1.2.8 refusal refused=$refused rows $before -> $after"
-  tail -40 "$BACKEND_LOG" || true
-fi
-
-# Row 8 by sitmun is what 1.1.0 to 1.2.1 have and the 1.2.2 baseline never had.
-echo "── $ENGINE: a database with the 1.2.1 changelog shape must be refused ──"
-start_db
-apply_tag "$TAG_127" "$TMP/127"
-if [[ "$KIND" == "postgres" ]]; then
-  "${DOCKER[@]}" exec "$CONTAINER" psql -U "$DB_USER" -d sitmun3 -v ON_ERROR_STOP=1 -c \
-    "INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype) VALUES ('8', 'sitmun', 'master.xml', now(), 8, 'EXECUTED');" >/dev/null
-else
-  service=sitmun3
-  [[ "$KIND" == "oracle11" ]] && service=XE
-  printf "INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype) VALUES ('8', 'sitmun', 'master.xml', SYSTIMESTAMP, 8, 'EXECUTED');\nCOMMIT;\nEXIT\n" \
-    | "${DOCKER[@]}" exec -i "$CONTAINER" sqlplus -s "${DB_USER}/${DB_PASS}@//localhost:1521/${service}" >/dev/null
-fi
-before=$(sql_count "SELECT COUNT(*) FROM databasechangelog")
-boot_backend
-refused=0
-for _ in $(seq 1 40); do
-  if grep -q "upgrade to 1.2.8 first" "$BACKEND_LOG"; then
-    refused=1
-    break
-  fi
-  if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
-    break
-  fi
-  sleep 3
-done
-stop_backend
-after=$(sql_count "SELECT COUNT(*) FROM databasechangelog")
-if [[ "$KIND" == "postgres" ]]; then
-  columns=$(sql_count "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'stm_app' AND column_name = 'app_responsible_institution'")
-else
-  columns=$(sql_count "SELECT COUNT(*) FROM user_tab_columns WHERE table_name = 'STM_APP' AND column_name = 'APP_RESPONSIBLE_INSTITUTION'")
-fi
-if [[ "$refused" == "1" && "$before" == "$after" && "$columns" == "0" ]]; then
-  ok "1.2.1 changelog shape refused, changelog stayed at $after rows and the schema was not touched"
-else
-  fail "1.2.1 shape refusal refused=$refused rows $before -> $after 1.2.8 column=$columns"
-  tail -40 "$BACKEND_LOG" || true
-fi
-
-echo "── $ENGINE: 1.2.7 upgrades through releases/1.2.8.yaml ──"
-start_db
-apply_tag "$TAG_127" "$TMP/127"
-upgrade_to_head "1.2.7"
-assert_filenames_restored
-recorded=$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE comments = 'applied by releases/1.2.8.yaml'")
-ran=$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE id LIKE '1.2.8-%' AND exectype = 'EXECUTED'")
-skipped=$(sql_count "SELECT COUNT(*) FROM databasechangelog WHERE id LIKE '1.2.8-%' AND exectype <> 'EXECUTED'")
-expected_rows=22
-[[ "$KIND" == "postgres" ]] && expected_rows=21
-if [[ "$recorded" == "$expected_rows" && "$ran" -ge 20 && "$skipped" == "0" ]]; then
-  ok "1.2.7: $ran releases/1.2.8.yaml changesets EXECUTED and the $recorded 1.2.8 rows recorded"
-else
-  fail "1.2.7: releases/1.2.8.yaml executed=$ran not executed=$skipped 1.2.8 rows recorded=$recorded"
-fi
-rows_127=$(sql_count "SELECT COUNT(*) FROM databasechangelog")
-boot_backend
-if wait_health; then
-  ok "1.2.7: second start health is UP"
-else
-  fail "1.2.7: second start health did not come up"
-  tail -40 "$BACKEND_LOG" || true
-fi
-stop_backend
-rows_127_second=$(sql_count "SELECT COUNT(*) FROM databasechangelog")
-if [[ "$rows_127" == "$rows_127_second" ]]; then
-  ok "1.2.7: second start added no changelog rows ($rows_127_second)"
-else
-  fail "1.2.7: second start changed changelog rows $rows_127 -> $rows_127_second"
-fi
 
 expect_language_refusal() {
   local lang="$1" label="$2"
@@ -778,16 +532,10 @@ fi
 echo "── $ENGINE: liquibase validate ──"
 if [[ "$KIND" == "postgres" ]]; then
   VALIDATE_URL="jdbc:postgresql://${CONTAINER}:5432/sitmun3"
-elif [[ "$KIND" == "oracle11" ]]; then
-  VALIDATE_URL="jdbc:oracle:thin:@//${DB_ADDRESS}/XE"
 else
   VALIDATE_URL="jdbc:oracle:thin:@//${DB_ADDRESS}/sitmun3"
 fi
-validate_cmd=( "${LIQUIBASE[@]}" )
-if [[ "$KIND" == "oracle11" ]]; then
-  validate_cmd+=(-e "JAVA_TOOL_OPTIONS=-Doracle.jdbc.timezoneAsRegion=false")
-fi
-if "${validate_cmd[@]}" \
+if "${LIQUIBASE[@]}" \
   -v "$REPO_ROOT/sitmun-backend/src/main/resources/db/changelog:/liquibase/changelog:ro" \
   liquibase/liquibase:4.29 \
   --search-path=/liquibase/changelog \
@@ -817,16 +565,6 @@ run_required_code_lists() {
       task=testRequiredCodeListsOracle23
       envname=SITMUN_ORACLE_URL
       url="jdbc:oracle:thin:@//127.0.0.1:${PORT}/sitmun3"
-      ;;
-    oracle-21)
-      task=testRequiredCodeListsOracle19
-      envname=SITMUN_ORACLE_URL
-      url="jdbc:oracle:thin:@//127.0.0.1:${PORT}/sitmun3"
-      ;;
-    oracle-11)
-      task=testRequiredCodeListsOracle11
-      envname=SITMUN_ORACLE_URL
-      url="jdbc:oracle:thin:@//127.0.0.1:${PORT}/XE"
       ;;
     *)
       fail "no required-code-list task for $ENGINE"

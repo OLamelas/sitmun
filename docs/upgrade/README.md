@@ -133,4 +133,4 @@ What it keeps as it is: your task types, territory types, and code-list values. 
 
 - [What the upgrade does](what-the-upgrade-does.md): every change the upgrade makes to the database, step by step.
 - [DEPLOYMENT.md](../../DEPLOYMENT.md): images, settings, databases, and backup.
-- How this guide is checked: [`test_liquibase_upgrade_from_old_releases.sh`](../../tools/tests/test_liquibase_upgrade_from_old_releases.sh) installs each old version as it shipped, runs the check on it, and upgrades it. [`test_liquibase_upgrade_from_1.2.9.sh`](../../tools/tests/test_liquibase_upgrade_from_1.2.9.sh) also starts the backend on the result. [`liquibase-upgrade.yml`](../../.github/workflows/liquibase-upgrade.yml) runs both.
+- How this guide is checked: [`test_liquibase_upgrade_from_old_releases.sh`](../../tools/tests/test_liquibase_upgrade_from_old_releases.sh) lists, for each server, every version in the table above. It installs each as it shipped, runs the check on it, upgrades it, and starts the backend on the result. [`liquibase-upgrade.yml`](../../.github/workflows/liquibase-upgrade.yml) runs it once per server.

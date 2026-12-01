@@ -115,7 +115,7 @@ catalog:
   process: 0.11.10
   proj4: 2.22.0
   regex-parser: 2.3.1
-  sql-formatter: 15.9.0
+  sql-formatter: 15.10.0
   stacktrace-js: 2.0.2
   stream: 0.0.3
   timers: 0.1.1

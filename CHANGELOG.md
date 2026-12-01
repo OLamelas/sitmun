@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Stack
 
+- **Build**: The backend no longer applies the unused Liquibase Gradle plugin (`org.liquibase.gradle`). Migrations still run through Spring Boot.
 - **Upgrade**: [docs/upgrade/README.md](docs/upgrade/README.md) is one guide for upgrading an installed version to the current one, in three steps: back up, run the read-only check `docs/upgrade/sql/upgrade-check.<dialect>.sql`, start the current version. The check names the installed version and what to fix. It replaces the 1.2.8 and 1.2.9 hop guides. A 1.2.2 to 1.2.7 database now upgrades without installing 1.2.9 first.
 - **CI**: `liquibase-upgrade.yml` has one upgrade job per database server: PostgreSQL 12, PostgreSQL 16, PostgreSQL 18, Oracle 11g, Oracle 21c (stand-in for 19c), and Oracle 23ai. Each runs `test_liquibase_upgrade_from_old_releases.sh` over every guide version that can exist there, refused and hand-corrected cases included, and starts the backend on each result. The admin Playwright run on an upgraded PostgreSQL 16 stays its own job. `test_liquibase_upgrade_from_1.3.0.sh` is removed.
 - **CI**: `test_version_pins.py` no longer copies pnpm catalog versions. It checks that `pnpm-lock.yaml` resolves each catalog entry to the `pnpm-workspace.yaml` version, so a Dependabot npm bump passes without a test edit. Dependabot ignores `api-sitna`, `ol`, and `cesium`, which move together by hand.

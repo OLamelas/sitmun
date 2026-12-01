@@ -15,7 +15,6 @@ proj4j = "1.4.3"
 dom4j = "2.1.4"
 springdoc-openapi = "2.1.0"
 springdoc-openapi-lib = "3.2.1"
-liquibase-gradle = "2.2.0"
 docker-compose = "0.17.12"
 bucket4j = "8.22.0"
 openhtmltopdf = "1.0.10"
@@ -112,5 +111,4 @@ spring-dependency-management = { id = "io.spring.dependency-management", version
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 lombok = { id = "io.freefair.lombok", version.ref = "lombok" }
 springdoc-openapi = { id = "org.springdoc.openapi-gradle-plugin", version.ref = "springdoc-openapi" }
-liquibase = { id = "org.liquibase.gradle", version.ref = "liquibase-gradle" }
 docker-compose = { id = "com.avast.gradle.docker-compose", version.ref = "docker-compose" }

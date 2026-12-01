@@ -54,7 +54,7 @@ The upgrade keeps your own settings: your default language, your users, and the 
 
 ## 3. Start the current version
 
-1. Put in `.env` the line the check gave you, for example `SITMUN_UPGRADE_DEFAULT_LANGUAGE=ca`.
+1. If the check printed a line for `.env`, for example `SITMUN_UPGRADE_DEFAULT_LANGUAGE=ca`, add it. For a 1.3.0 database it prints none.
 2. Stop the old version. Leave the database running.
 3. Start the current version on the same database, with the settings you already use:
 
@@ -72,7 +72,7 @@ If it does not come up, read `docker compose logs backend`:
 |---|---|---|
 | `upgrade to 1.2.8 first`, a message about `language.default`, or `shared geo_styid` | unchanged | The check reports the same thing. Run it, fix it, and start again |
 | `upgrade from 1.2.1 or earlier: fix these columns first` and a list | unchanged | See [note 3](#note-3-121-and-earlier). Fix the listed columns and start again |
-| `ORA-` or another database error | may be partly upgraded | Restore the backup, start your old version, and report the error with the log |
+| `ORA-` or another database error | assume it is partly upgraded | Restore the backup, start your old version, and report the error with the log |
 
 ## What each line means
 
@@ -101,7 +101,23 @@ The check tells you this for your database. This table is the whole picture. **y
 | 1.2.1 | yes, see note 3 | yes, see note 3 | see note 3 |
 | 1.2.0 | yes, see note 3 | yes, see note 3 | see note 3 |
 | 1.1.1 | yes, see note 3 | yes, see note 3 | see note 3 |
-| 1.1.0 | see note 3 | see note 3 | see note 3 |
+| 1.1.0 | no | no | no |
+
+**no** means there is no upgrade from that version yet. See [note 3](#note-3-121-and-earlier).
+
+### What was run
+
+Each **yes** and each note above is a case that [`liquibase-upgrade.yml`](../../.github/workflows/liquibase-upgrade.yml) runs on every change to the database changelog. The lists are `versions_for` in [`test_liquibase_upgrade_from_old_releases.sh`](../../tools/tests/test_liquibase_upgrade_from_old_releases.sh).
+
+| Server | Job | Installed as shipped, then upgraded | Other cases |
+|---|---|---|---|
+| PostgreSQL 12 | `Upgrade PostgreSQL 12` | 1.1.1 to 1.3.0, every version | 1.1.0 refused |
+| PostgreSQL 16 | `Upgrade PostgreSQL 16` | 1.1.1 to 1.3.0, every version | 1.1.0 refused |
+| Oracle 23ai | `Upgrade Oracle 23ai` | 1.1.1 to 1.3.0, every version | 1.1.0 refused |
+| Oracle 11g | `Upgrade Oracle 11g` | 1.2.7, 1.2.8, 1.3.0 | 1.2.9 stopped at 22c; 1.2.2 to 1.2.6 and 1.2.9 corrected by hand |
+| Oracle 21c | `Upgrade Oracle 21c (stand-in for 19c)` | 1.2.7, 1.2.8, 1.3.0 | 1.2.9 stopped at 22c; 1.2.2 to 1.2.6 and 1.2.9 corrected by hand |
+
+No job runs PostgreSQL 13 to 15, PostgreSQL 17 or later, Oracle 12c to 19c, or a database with your data. If your server is not in the table, try the upgrade on a copy first.
 
 ### Note 1: 1.2.9 on Oracle 11g to 21c
 
@@ -109,7 +125,7 @@ The check tells you this for your database. This table is the whole picture. **y
 
 **What to do.** Follow the three steps on the database as it is. The upgrade recognises a 1.2.9 that stopped there and adds what is missing. Do not try to finish 1.2.9 first.
 
-If someone got past that step, the three steps also apply. That holds for the fix published on the stack `dev` branch (steps named `26_*`) and for a step 22c corrected by hand to Oracle 11g syntax.
+If someone got past that step, the three steps also apply. A step 22c corrected by hand to Oracle 11g syntax is run on Oracle 11g and Oracle 21c. The fix published on the stack `dev` branch (steps named `26_*`) was run once, on Oracle 23ai, and no job repeats it: try it on a copy first.
 
 ### Note 2: 1.2.2 to 1.2.6 on Oracle 11g to 21c
 
@@ -127,7 +143,9 @@ If you do have a working database, someone corrected the schema file by hand bef
 
 What it keeps as it is: your task types, territory types, and code-list values. 1.2.2 dropped some of them, and the current screens may not offer every option an old task used. This conversion was tested only on databases installed from those versions' own demo data, so try it on a copy first.
 
-**On Oracle 11g to 21c, and 1.1.0 on any server:** these versions never installed there. 1.1.0 stops partway on PostgreSQL and Oracle 23ai, and none of them install on Oracle 11g. A database left by such a failed install is not recognised: the current version stops with `upgrade to 1.2.8 first` and changes nothing. Install the current version on an empty database.
+**1.1.1, 1.2.0 and 1.2.1, on Oracle 11g to 21c:** these versions do not install there. 1.1.1 and 1.2.0 were tried on Oracle 11g and failed at their first step. 1.2.1 ships the same schema file and was not tried, and none of the three was tried on Oracle 21c. No job installs them on these servers. If you have no working SITMUN, install the current version on an empty schema.
+
+**1.1.0, on any server:** there is no upgrade. As shipped it stops partway on PostgreSQL and Oracle 23ai, and it failed at its first step on Oracle 11g. The current version does not recognise what such an install left: it stops with `upgrade to 1.2.8 first` and changes nothing. A 1.1.0 that someone corrected by hand until it finished is not supported yet either. Install the current version on an empty database.
 
 ## More detail
 

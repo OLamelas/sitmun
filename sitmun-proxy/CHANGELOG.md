@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Tests**: Unit tests no longer call third-party WMS, WFS, or TLS servers; they use local stubs with recorded responses, so `proxy / build` passes offline.
+
 ## [1.3.0] - 2026-11-12
 
 ### Security

@@ -1,0 +1,107 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "gridp_250.5153",
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [
+                252684.2691,
+                4138349.9423
+              ],
+              [
+                252646.0397,
+                4138597.2558
+              ],
+              [
+                252892.0678,
+                4138641.6744
+              ],
+              [
+                252930.2966,
+                4138394.3606
+              ],
+              [
+                252684.2691,
+                4138349.9423
+              ]
+            ]
+          ]
+        ]
+      },
+      "geometry_name": "geom",
+      "properties": {
+        "gidmp": 5153,
+        "grd_fixid": "4.2.29220000.17320000",
+        "grd_floaid": "292200.173200.4.2",
+        "grd_inspir_1k": "1kmN1732E2922",
+        "municipio": "Alcalá de Guadaíra",
+        "cmun": "41004",
+        "nota": "(-1) Secreto Estadístico",
+        "pob_tot": 60,
+        "pob_m": 32,
+        "pob_h": 28,
+        "edad0015": 15,
+        "edad1664": 37,
+        "edad65_": 8,
+        "esp": 60,
+        "ue15": 0,
+        "mag": 0,
+        "ams": 0,
+        "otr": 0,
+        "muni": 23,
+        "mund": 31,
+        "provd": 0,
+        "ccaad": 0,
+        "paisd": 0,
+        "tr_05": 13,
+        "tr0610": 9,
+        "tr1115": 8,
+        "tr16_": 30,
+        "ne0": 13,
+        "ne1": 7,
+        "ne2": 12,
+        "ne3": 19,
+        "ne4": 9,
+        "afil_ss": 21,
+        "afil_ss_m": 10,
+        "afil_ss_h": 11,
+        "afil_ss_a": 16,
+        "afil_ss_p": 5,
+        "penc": 6,
+        "penc_m": 0,
+        "penc_h": 0,
+        "pencjub": 0,
+        "pencviu": 0,
+        "pencjyv": 0,
+        "pencinc": 0,
+        "pencotr": 0,
+        "pencjub_mi": 0,
+        "pencviu_mi": 0,
+        "pencjyv_mi": 0,
+        "pencinc_mi": 0,
+        "pencotr_mi": 0,
+        "demp": 6,
+        "demp_m": 0,
+        "demp_h": 0,
+        "demp_pr": 6,
+        "demp_pr_m": 0,
+        "demp_pr_h": 0
+      }
+    }
+  ],
+  "totalFeatures": 294,
+  "numberMatched": 294,
+  "numberReturned": 1,
+  "timeStamp": "2026-12-01T18:04:25.914Z",
+  "crs": {
+    "type": "name",
+    "properties": {
+      "name": "urn:ogc:def:crs:EPSG::25830"
+    }
+  }
+}

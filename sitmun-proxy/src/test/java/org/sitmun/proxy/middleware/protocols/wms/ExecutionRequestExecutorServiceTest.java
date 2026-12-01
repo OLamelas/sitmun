@@ -2,12 +2,14 @@ package org.sitmun.proxy.middleware.protocols.wms;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.sitmun.proxy.middleware.test.fixtures.AuthorizationProxyFixtures.*;
+import static org.sitmun.proxy.middleware.test.fixtures.RecordedUpstream.*;
 
 import java.util.Map;
 import okhttp3.MediaType;
 import okhttp3.Protocol;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,10 +46,18 @@ class ExecutionRequestExecutorServiceTest {
   @SuppressWarnings("unused")
   private JacksonTester<Object> jsonTester;
 
+  private final MockWebServer upstream = new MockWebServer();
+
   @BeforeAll
-  void setup() {
+  void setup() throws Exception {
     JsonMapper objectMapper = new JsonMapper();
     JacksonTester.initFields(this, objectMapper);
+    upstream.start();
+  }
+
+  @AfterAll
+  void stopUpstream() throws Exception {
+    upstream.close();
   }
 
   @BeforeEach
@@ -65,20 +75,30 @@ class ExecutionRequestExecutorServiceTest {
   /** Public user access to the public WMS service. */
   @Test
   @DisplayName("Request to a public WMS service")
-  void publicWms() {
-    ResponseEntity<Object> response = requestExecutorService.executeRequest("", wmsService(false));
+  void publicWms() throws Exception {
+    upstream.enqueue(wmsGetMap());
+    ResponseEntity<Object> response =
+        requestExecutorService.executeRequest("", wmsService(upstreamUrl(WMS_PATH), false));
     assertThat(response.getStatusCode().value()).isEqualTo(200);
     assertThat(UpstreamContentType.current()).isEqualTo("image/png");
+    var request = upstream.takeRequest();
+    assertThat(request.getRequestUrl().encodedPath()).isEqualTo(WMS_PATH);
+    assertThat(request.getRequestUrl().queryParameter("REQUEST")).isEqualTo("GetMap");
   }
 
   /** Public user access to the public WMS service. */
   @Test
   @DisplayName("Request to a public WMS service with parameters in the URI")
-  void publicWmsWithURI() {
+  void publicWmsWithURI() throws Exception {
+    upstream.enqueue(wmsGetMap());
     ResponseEntity<Object> response =
-        requestExecutorService.executeRequest("", wmsServiceWithURIWithParameters());
+        requestExecutorService.executeRequest(
+            "", wmsServiceWithURIWithParameters(upstreamUrl(WMS_PATH)));
     assertThat(response.getStatusCode().value()).isEqualTo(200);
     assertThat(UpstreamContentType.current()).isEqualTo("image/png");
+    var request = upstream.takeRequest();
+    assertThat(request.getRequestUrl().encodedPath()).isEqualTo(WMS_PATH);
+    assertThat(request.getRequestUrl().queryParameter("REQUEST")).isEqualTo("GetMap");
   }
 
   /** Public user access to a private WMS service with basic authentication. */
@@ -87,7 +107,7 @@ class ExecutionRequestExecutorServiceTest {
   void privateWmsBasicAuthentication() {
     CheckBasicAuthorization interceptor = new CheckBasicAuthorization();
     httpClientFactoryService.addInterceptors(interceptor, DoNotRequest.INSTANCE);
-    requestExecutorService.executeRequest("", wmsService(true));
+    requestExecutorService.executeRequest("", wmsService(PRIVATE_SERVICE, true));
     assertThat(interceptor.getExpectation()).isEqualTo("userServ:passwordServ");
   }
 
@@ -98,7 +118,7 @@ class ExecutionRequestExecutorServiceTest {
     HostnameCheck interceptor = new HostnameCheck();
     httpClientFactoryService.addInterceptors(interceptor, DoNotRequest.INSTANCE);
     requestExecutorService.executeRequest("", wmsServiceWithIPasHostname());
-    assertThat(interceptor.getExpectation()).isEqualTo("154.58.18.33");
+    assertThat(interceptor.getExpectation()).isEqualTo("203.0.113.10");
   }
 
   @Test
@@ -106,7 +126,7 @@ class ExecutionRequestExecutorServiceTest {
   void privateWfsWithFilter() {
     QueryCheck interceptor = new QueryCheck();
     httpClientFactoryService.addInterceptors(interceptor, DoNotRequest.INSTANCE);
-    requestExecutorService.executeRequest("", wfsService(true));
+    requestExecutorService.executeRequest("", wfsService(PRIVATE_SERVICE, true));
     assertThat(interceptor.getExpectation())
         .isEqualToIgnoringCase(
             "REQUEST=GetFeature&VERSION=2.0.0&outputformat=application/json&SERVICE=WFS&CQL_FILTER=tr_05=5&typename=grid:gridp_250");
@@ -150,5 +170,9 @@ class ExecutionRequestExecutorServiceTest {
     assertThat(problem.getInstance()).isEqualTo("/proxy");
     assertThat(problem.getProperties()).containsEntry("origin", "upstream-service");
     assertThat(problem.toString()).doesNotContain("upstream secret", "internal.example");
+  }
+
+  private String upstreamUrl(String path) {
+    return upstream.url(path).toString();
   }
 }

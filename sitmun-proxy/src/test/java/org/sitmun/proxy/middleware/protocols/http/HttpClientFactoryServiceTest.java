@@ -9,13 +9,20 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.net.InetAddress;
 import java.util.List;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.X509TrustManager;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.tls.HandshakeCertificates;
+import okhttp3.tls.HeldCertificate;
 import org.assertj.core.util.Lists;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -23,6 +30,32 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 @DisplayName("HttpClientFactory tests")
 class HttpClientFactoryServiceTest {
+
+  private static final String LOOPBACK = "127.0.0.1";
+
+  private MockWebServer selfSigned;
+
+  @BeforeEach
+  void startSelfSignedServer() throws Exception {
+    HeldCertificate certificate =
+        new HeldCertificate.Builder().addSubjectAlternativeName(LOOPBACK).build();
+    HandshakeCertificates server =
+        new HandshakeCertificates.Builder().heldCertificate(certificate).build();
+    selfSigned = new MockWebServer();
+    selfSigned.useHttps(server.sslSocketFactory(), false);
+    selfSigned.enqueue(new MockResponse());
+    selfSigned.start(InetAddress.getByName(LOOPBACK), 0);
+  }
+
+  // Pin IPv4: "localhost" also resolves to ::1, which the server does not listen on.
+  private String selfSignedUrl() {
+    return selfSigned.url("/").newBuilder().host(LOOPBACK).build().toString();
+  }
+
+  @AfterEach
+  void stopSelfSignedServer() throws Exception {
+    selfSigned.close();
+  }
 
   @Test
   @DisplayName("Without unsafe-allowed-hosts the factory checks the certificate")
@@ -41,7 +74,7 @@ class HttpClientFactoryServiceTest {
   @Test
   @DisplayName("Fail with SSLHandshakeException")
   void failWithSSLHandshakeException() {
-    String url = "https://self-signed.badssl.com";
+    String url = selfSignedUrl();
     List<String> unsafeAllowedHosts = Lists.list();
     HttpClient client = new HttpClientFactoryService(unsafeAllowedHosts);
 
@@ -61,7 +94,7 @@ class HttpClientFactoryServiceTest {
   @Test
   @DisplayName("Any request use the unsafe client")
   void anyRequestUseTheUnsafeClient() {
-    String url = "https://self-signed.badssl.com";
+    String url = selfSignedUrl();
     List<String> unsafeAllowedHosts = Lists.list("*");
 
     HttpClient client = new HttpClientFactoryService(unsafeAllowedHosts);
@@ -112,8 +145,8 @@ class HttpClientFactoryServiceTest {
   @Test
   @DisplayName("Use unsafe client when domain matches")
   void useUnsafeClientWhenDomainMatches() {
-    String url = "https://self-signed.badssl.com";
-    List<String> unsafeAllowedHosts = Lists.list("self-signed.badssl.com");
+    String url = selfSignedUrl();
+    List<String> unsafeAllowedHosts = Lists.list(LOOPBACK);
 
     HttpClient client = new HttpClientFactoryService(unsafeAllowedHosts);
 

@@ -113,11 +113,12 @@ Each **yes** and each note above is a case that [`liquibase-upgrade.yml`](../../
 |---|---|---|---|
 | PostgreSQL 12 | `Upgrade PostgreSQL 12` | 1.1.1 to 1.3.0, every version | 1.1.0 refused |
 | PostgreSQL 16 | `Upgrade PostgreSQL 16` | 1.1.1 to 1.3.0, every version | 1.1.0 refused |
+| PostgreSQL 18 | `Upgrade PostgreSQL 18` | 1.1.1 to 1.3.0, every version | 1.1.0 refused |
 | Oracle 23ai | `Upgrade Oracle 23ai` | 1.1.1 to 1.3.0, every version | 1.1.0 refused |
 | Oracle 11g | `Upgrade Oracle 11g` | 1.2.7, 1.2.8, 1.3.0 | 1.2.9 stopped at 22c; 1.2.2 to 1.2.6 and 1.2.9 corrected by hand |
 | Oracle 21c | `Upgrade Oracle 21c (stand-in for 19c)` | 1.2.7, 1.2.8, 1.3.0 | 1.2.9 stopped at 22c; 1.2.2 to 1.2.6 and 1.2.9 corrected by hand |
 
-No job runs PostgreSQL 13 to 15, PostgreSQL 17 or later, Oracle 12c to 19c, or a database with your data. If your server is not in the table, try the upgrade on a copy first.
+No job runs PostgreSQL 13 to 15, PostgreSQL 17, Oracle 12c to 19c, or a database with your data. If your server is not in the table, try the upgrade on a copy first.
 
 ### Note 1: 1.2.9 on Oracle 11g to 21c
 

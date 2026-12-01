@@ -682,6 +682,7 @@ One database, fresh install and then each upgrade from 1.2.6, 1.2.7, and 1.2.8. 
 | --- | --- | --- |
 | `postgres-12` | `test-postgres-12.yml` | `postgres-12-from` |
 | `postgres-16` | `test-postgres-16.yml` | `postgres-16-from`, `postgres-1-2-7-to-head`, `postgres-auth-mode-swap`, `dev-postgres-from` |
+| `postgres-18` | none | `postgres-18-from` |
 | `oracle-11` | `test-oracle-11.yml` | `oracle-11-from` |
 | `oracle-19` | `test-oracle-19.yml` | `oracle-19-from` |
 | `oracle-23` | none | `oracle-23-from`, `dev-oracle-from` |

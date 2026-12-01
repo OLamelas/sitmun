@@ -37,7 +37,7 @@
 # servers run in the Colima oracle-xe profile and are reached through their port.
 set -uo pipefail
 
-ENGINE="${1:?usage: postgres-16|postgres-12|oracle-23|oracle-21|oracle-11 [spec...]}"
+ENGINE="${1:?usage: postgres-18|postgres-16|postgres-12|oracle-23|oracle-21|oracle-11 [spec...]}"
 shift
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 STACK="legacy/sitmun-application-stack/sitmun-application-stack"
@@ -65,7 +65,7 @@ fail() { echo "  ✗ $*"; FAIL=$((FAIL + 1)); }
 #   The development profile on Oracle before 23ai: its schema has the same booleans.
 versions_for() {
   case "$1" in
-    postgres-16|postgres-12|oracle-23)
+    postgres-18|postgres-16|postgres-12|oracle-23)
       echo refused:1.1.0 1.1.1 1.2.0 1.2.1 1.2.2 1.2.3 1.2.4 1.2.5 1.2.6 1.2.7 1.2.8 1.2.9 1.3.0 \
         problems:1.2.6 dev:1.2.6 ;;
     oracle-21|oracle-11)
@@ -77,6 +77,7 @@ versions_for() {
 case "$ENGINE" in
   postgres-16) KIND=postgres; IMAGE=postgres:16-alpine; PORT=54370; SPRING=postgres ;;
   postgres-12) KIND=postgres; IMAGE=postgres:12-alpine; PORT=54371; SPRING=postgres ;;
+  postgres-18) KIND=postgres; IMAGE=postgres:18-alpine; PORT=54372; SPRING=postgres ;;
   oracle-23) KIND=oracle; IMAGE=gvenzl/oracle-free:23-slim; SERVICE=FREEPDB1; PORT=15340; SPRING=oracle ;;
   oracle-21) KIND=oracle; IMAGE=gvenzl/oracle-xe:21-slim; SERVICE=XEPDB1; PORT=15341; SPRING=oracle ;;
   oracle-11) KIND=oracle; IMAGE=gvenzl/oracle-xe:11; SERVICE=XE; PORT=15342; SPRING=oracle-11 ;;

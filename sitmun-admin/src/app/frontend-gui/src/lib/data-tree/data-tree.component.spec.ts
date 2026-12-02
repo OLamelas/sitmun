@@ -1082,7 +1082,7 @@ describe('DataTreeComponent', () => {
       });
 
       it('does not throw when data is empty', () => {
-        (component as any).tree = { expand: jest.fn() };
+        (component as any).tree = { expand: jest.fn(), collapse: jest.fn() };
 
         expect(() => {
           (component as any).ensureRootExpandedAfterFilter([]);
@@ -1565,5 +1565,69 @@ describe('DataTreeComponent', () => {
       });
     });
   });
-});
 
+  describe('large tree rendering cost (#73)', () => {
+    // Shape of tree 33 "IDEMenorca genèric": 4 top-level folders, 313 nodes under them.
+    function buildLargeTree(): { root: any; nodes: any[] } {
+      const nodes: any[] = [];
+      let nextId = 1;
+      const folders = [0, 1, 2, 3].map((f) => {
+        const folder = makeNode({ id: nextId++, name: `Folder ${f}`, nodeType: 'folder', type: 'folder', order: f, visible: f !== 3 });
+        nodes.push(folder);
+        return folder;
+      });
+      for (let i = 0; i < 313; i++) {
+        const parent = folders[i % folders.length];
+        const layer = makeNode({ id: nextId++, name: `Layer ${i}`, nodeType: 'cartography', type: 'node', parent: parent.id, order: i });
+        parent.children.push(layer);
+        nodes.push(layer);
+      }
+      const root = { name: '', isRoot: true, id: null, order: 0, type: 'folder', children: folders };
+      return { root, nodes };
+    }
+
+    function countChildrenReads(nodes: any[]): { reads: number } {
+      const counter = { reads: 0 };
+      [...nodes].forEach((node) => {
+        let children = node.children;
+        Object.defineProperty(node, 'children', {
+          configurable: true,
+          enumerable: true,
+          get: () => { counter.reads++; return children; },
+          set: (value) => { children = value; },
+        });
+      });
+      return counter;
+    }
+
+    async function renderExpanded(root: any): Promise<void> {
+      component.rebuildTreeForData([root]);
+      fixture.detectChanges();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      component.expandAll();
+      fixture.detectChanges();
+    }
+
+    it('keeps one change detection pass linear in tree size when fully expanded', async () => {
+      const { root, nodes } = buildLargeTree();
+      await renderExpanded(root);
+      expect(fixture.nativeElement.querySelectorAll('.tree-node-row').length).toBe(nodes.length + 1);
+
+      const counter = countChildrenReads([root, ...nodes]);
+      fixture.detectChanges();
+
+      // A row reads its own node a few dozen times. Walking the tree from each row costs ~1,300 reads per row.
+      expect(counter.reads).toBeLessThan(50 * (nodes.length + 1));
+    });
+
+    it('still marks rows hidden in the viewer by an invisible ancestor', async () => {
+      const { root, nodes } = buildLargeTree();
+      await renderExpanded(root);
+
+      const hiddenFolder = nodes[3];
+      const hiddenRows = fixture.nativeElement.querySelectorAll('.tree-node-row.hidden-in-viewer-node');
+      expect(hiddenRows.length).toBe(1 + hiddenFolder.children.length);
+      expect(fixture.nativeElement.querySelector(`.tree-node-row[data-node-id="${hiddenFolder.children[0].id}"] .hidden-in-viewer-icon`)).not.toBeNull();
+    });
+  });
+});

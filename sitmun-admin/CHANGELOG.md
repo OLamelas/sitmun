@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Services**: Undoing the only edit on a row restores the status the row had before the edit. A fetched, unregistered layer went from «Capa no registrada» to «Pendiente crear», because the undo set `pendingCreation` on every row with `newItem`. `DataGridComponent` now records the status that the first edit replaces with `pendingModify` and puts it back; an edit that did not change the status leaves it alone on undo ([#431](https://github.com/sitmun/sitmun/issues/431)).
 - **More info advanced**: A parameter added on the **Parámetros** tab can be mapped to an included task under **Mapeo de parámetros** before the task is saved ([#373](https://github.com/sitmun/sitmun/issues/373)).
 - **Build**: An admin build, the published `front` image included, no longer ships `assets/i18n/i18n-tree-resize-hint.spec.ts`. The Jest spec that locks the `entity.tree.image.*` wording sat in `src/assets`, which every build copies; it now lives in `src/app/components/trees/trees-form/`. Jest also ignores `<rootDir>/dist/`, so `pnpm test` after `pnpm run build` no longer runs a copied spec twice. `jest/test-layout.spec.ts` checks both ([#428](https://github.com/sitmun/sitmun/issues/428)).
+- **Trees**: Opening and closing branches of a large cartography tree in the tree form no longer lags; folder and layer icons are unchanged ([#73](https://github.com/sitmun/sitmun/issues/73)).
 
 ## [1.3.0] - 2026-11-12
 

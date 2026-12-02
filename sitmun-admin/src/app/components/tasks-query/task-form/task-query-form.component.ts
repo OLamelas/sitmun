@@ -444,6 +444,8 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
         validators: [Validators.required],
         nonNullable: true
       }),
+      wfsReadOnly: new FormControl(this.entityToEdit.properties?.['wfsReadOnly'] === true, {nonNullable: true}),
+      wfsWriteEnabled: new FormControl(this.entityToEdit.properties?.['wfsWriteEnabled'] === true, {nonNullable: true}),
       connectionId: new FormControl(this.entityToEdit.connectionId, {
         validators: [Validators.required],
         nonNullable: true
@@ -515,6 +517,7 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
       this.entityForm.get('apiKeyKeyName')?.setValue(null);
     });
     this.configureForm(TaskPropertiesContract.getScope(this.entityToEdit.properties));
+    this.entityForm.get('wfsWriteEnabled')?.valueChanges.subscribe(() => this.refreshSqlDecorations());
   }
 
   /**
@@ -525,7 +528,8 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
    */
   createObject(id: number = null): Task {
     let safeToEdit = TaskProjection.fromObject(this.entityToEdit);
-    const { authenticationMode, user, password, apiKeyType, apiKeyKeyName, apiKeyHeaderValue, scope, command, mimeType, filename, ...mainFormValues } = this.entityForm.getRawValue();
+    const { authenticationMode, user, password, apiKeyType, apiKeyKeyName, apiKeyHeaderValue, scope, command,
+      mimeType, filename, wfsReadOnly, wfsWriteEnabled, ...mainFormValues } = this.entityForm.getRawValue();
     const isHeader = apiKeyType === 'X-API-Key' && apiKeyKeyName && apiKeyHeaderValue;
     const isCookie = apiKeyType === 'Cookie' && apiKeyKeyName && apiKeyHeaderValue;
     const isQueryParam = apiKeyType === 'QueryParam' && apiKeyKeyName && apiKeyHeaderValue;
@@ -552,8 +556,12 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
           .withPassword(password || null)
           .withApiKeyType(apiKeyType || null)
           .withHeaders(headers)
-          .withQueryParams(queryParams)
-          .build(),
+           .withQueryParams(queryParams)
+           .build(),
+          ...(this.isWebApiQueryScope() && (wfsReadOnly || this.entityToEdit.properties?.['wfsReadOnly'] !== undefined)
+            ? {wfsReadOnly} : {}),
+          ...(this.isSqlQueryScope() && (wfsWriteEnabled || this.entityToEdit.properties?.['wfsWriteEnabled'] !== undefined)
+            ? {wfsWriteEnabled} : {}),
         }
       }
     );
@@ -1218,7 +1226,18 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
   }
 
   private sqlSaveAllowed(base: boolean): boolean {
-    return base && this.getMissingCommandParameterNames().length === 0;
+    if (!base || this.getMissingCommandParameterNames().length) return false;
+    if (!this.entityForm?.get('wfsWriteEnabled')?.value) return true;
+    if (this.connectionMustBeSaved()) return false;
+    const sql = String(this.entityForm.get('command').value ?? '');
+    const driver = this.connections.find((connection) => connection.id === this.entityForm.get('connectionId').value)?.driver;
+    return driver === 'org.postgresql.Driver' && /^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql)
+      && !/[;\\]|\/\*|--|\$(?:[A-Za-z_][A-Za-z_\d]*)?\$/.test(sql) && !this.currentSqlScan().violations.length;
+  }
+
+  connectionMustBeSaved(): boolean {
+    return !!this.entityForm?.get('wfsWriteEnabled')?.value
+      && this.entityForm.get('connectionId')?.value !== this.entityToEdit?.connectionId;
   }
 
   protected ensureSqlParameters(): Array<Record<string, unknown>> {
@@ -1281,7 +1300,7 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
   }
 
   protected canTestSql(): boolean {
-    return !this.sqlTestNeedsSave()
+    return !this.entityForm?.get('wfsWriteEnabled')?.value && !this.sqlTestNeedsSave()
       && !!this.entityForm?.get('connectionId')?.value
       && this.currentSqlScan().violations.length === 0
       && this.getMissingCommandParameterNames().length === 0;
@@ -1561,7 +1580,8 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
     return scanSql(
       sqlText,
       this.ensureSqlParameters().map((parameter) => this.parameterName(parameter)),
-      this.systemVariables.keys()
+      this.systemVariables.keys(),
+      this.entityForm?.get('wfsWriteEnabled')?.value === true
     );
   }
 

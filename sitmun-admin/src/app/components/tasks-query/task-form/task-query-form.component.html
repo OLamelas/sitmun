@@ -132,6 +132,9 @@
                 <mat-hint align="end">{{ entityForm.get('command') | characterCount }}</mat-hint>
               </mat-form-field>
               <div>
+                <mat-checkbox formControlName="wfsWriteEnabled">{{ 'wfsQuery.writeTask' | translate }}</mat-checkbox>
+                @if (entityForm.get('wfsWriteEnabled').value) { <p>{{ 'wfsQuery.writeTaskHelp' | translate }}</p> }
+                @if (connectionMustBeSaved()) { <p role="status">{{ 'wfsQuery.saveConnectionFirst' | translate }}</p> }
                 <button
                   mat-raised-button
                   color="primary"
@@ -168,6 +171,9 @@
           </mat-card>
         }
         @if (isWebApiQueryScope()) {
+          <p>
+            <mat-checkbox formControlName="wfsReadOnly">{{ 'wfsQuery.readOnlyApi' | translate }}</mat-checkbox>
+          </p>
           <mat-card class="sitmun-mat-card-margin" appearance="outlined"
             >
             <mat-card-content>

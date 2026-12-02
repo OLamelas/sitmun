@@ -410,6 +410,32 @@ describe('TaskQueryFormComponent', () => {
     expect((component as any).sqlTestNeedsSave()).toBe(true);
   });
 
+  it('requires saving a changed connection before enabling a WFS write task', () => {
+    const component = createComponent();
+    component.entityToEdit = TaskProjection.fromObject({
+      id: 10,
+      name: 'action',
+      connectionId: 90,
+      properties: {command: 'INSERT INTO target (value) VALUES (1)', parameters: []},
+    });
+    component.entityForm = new FormGroup({
+      command: new FormControl('INSERT INTO target (value) VALUES (1)'),
+      connectionId: new FormControl(91),
+      wfsWriteEnabled: new FormControl(true),
+    });
+    (component as any).connections = [
+      {id: 90, driver: 'org.postgresql.Driver'},
+      {id: 91, driver: 'org.postgresql.Driver'},
+    ];
+
+    expect(component.connectionMustBeSaved()).toBe(true);
+    expect((component as any).sqlSaveAllowed(true)).toBe(false);
+
+    component.entityToEdit.connectionId = 91;
+    expect(component.connectionMustBeSaved()).toBe(false);
+    expect((component as any).sqlSaveAllowed(true)).toBe(true);
+  });
+
   it('posts only the saved task id and the operator values', async () => {
     const httpMock = TestBed.inject(HttpTestingController);
     (component as any).entityID = 10;

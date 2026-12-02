@@ -42,7 +42,8 @@ interface Placeholder {
 export function scanSql(
   sql: string | null | undefined,
   declaredNames: Iterable<string>,
-  systemNames: Iterable<string>
+  systemNames: Iterable<string>,
+  write = false
 ): SqlScan {
   const text = stripTrailingWhitespace(sql ?? '');
   const declared = new Set(declaredNames);
@@ -121,7 +122,7 @@ export function scanSql(
       const word = text.slice(start, i);
       if (!sawWord) {
         sawWord = true;
-        if (word.toLowerCase() !== 'select') {
+        if (!(write ? ['INSERT', 'UPDATE', 'DELETE'] : ['SELECT']).includes(word.toUpperCase())) {
           violations.push({ code: NOT_SELECT, name: word, start, end: i });
         }
       }

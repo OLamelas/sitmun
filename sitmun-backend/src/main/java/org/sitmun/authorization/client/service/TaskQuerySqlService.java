@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.sitmun.authorization.client.dto.TaskDto;
 import org.sitmun.authorization.client.support.ProxyUrlBuilder;
+import org.sitmun.authorization.editing.WfsQueryTaskContract;
 import org.sitmun.domain.application.Application;
 import org.sitmun.domain.task.Task;
 import org.sitmun.domain.task.parameter.TaskParameter;
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Component;
 public class TaskQuerySqlService implements TaskMapper {
 
   private final TaskParameterProcessor taskParameterProcessor;
+  @org.springframework.beans.factory.annotation.Autowired private WfsQueryTaskContract wfsQueries;
 
   @Value("${sitmun.proxy-middleware.url:}")
   private String proxyUrl;
@@ -41,7 +43,7 @@ public class TaskQuerySqlService implements TaskMapper {
    * @return true if the task is a SQL query task
    */
   public boolean accept(Task task) {
-    return isSqlQueryTask(task);
+    return isSqlQueryTask(task) && !org.sitmun.authorization.editing.WfsActionTaskContract.marked(task);
   }
 
   /**
@@ -59,6 +61,7 @@ public class TaskQuerySqlService implements TaskMapper {
             parameters, SIMPLE_STRING_DEFAULT, /* omitUriTemplatePlaceholders */ false);
 
     String url = ProxyUrlBuilder.forSqlTask(proxyUrl, application, territory, task);
+    var wfsContract = wfsQueries == null ? null : wfsQueries.describe(task);
 
     return TaskDto.builder()
         .id(TASK_PROFILE_ID_PREFIX + task.getId())
@@ -67,6 +70,16 @@ public class TaskQuerySqlService implements TaskMapper {
         .scope(SCOPE_SQL)
         .parameters(parametersDto)
         .url(url)
+        .wfsReadUrl(wfsContract != null
+            ? ProxyUrlBuilder.forScopedResource(
+                proxyUrl,
+                application,
+                territory,
+                WfsQueryTaskContract.SQL_ROUTE,
+                String.valueOf(task.getId()))
+            : null)
+        .wfsReadInputTypes(wfsContract == null ? null : wfsContract.parameters().stream().collect(
+            java.util.stream.Collectors.toMap(WfsQueryTaskContract.Parameter::name, WfsQueryTaskContract.Parameter::dataType)))
         .build();
   }
 }

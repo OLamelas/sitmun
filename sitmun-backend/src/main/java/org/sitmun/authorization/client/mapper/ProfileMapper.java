@@ -16,6 +16,7 @@ import org.sitmun.authorization.client.service.ApplicationBackgroundView;
 import org.sitmun.authorization.client.service.ApplicationTreeView;
 import org.sitmun.authorization.client.service.Profile;
 import org.sitmun.authorization.client.service.TaskMapper;
+import org.sitmun.authorization.editing.WfsQueryProfile;
 import org.sitmun.authorization.proxy.parameter.ParameterScopes;
 import org.sitmun.domain.application.Application;
 import org.sitmun.domain.application.territory.ApplicationTerritory;
@@ -43,12 +44,15 @@ public abstract class ProfileMapper {
       Set.of("point", "multipoint", "polyline", "polygon", "multipolyline", "multipolygon");
 
   @Autowired private List<TaskMapper> taskMappers;
+  @Autowired private WfsQueryProfile wfsQueryProfile;
 
   public abstract ProfileDto map(
       Profile profile, @Context Application application, @Context Territory territory);
 
   private void publishWfsAttributes(Profile profile, ProfileDto dto) {
     if (dto.getTasks() == null) return;
+    var published = dto.getTasks().stream().collect(Collectors.toMap(TaskDto::getId, t -> t, (a, b) -> a));
+    var processed = new HashSet<String>();
     for (TaskDto task : dto.getTasks()) {
       if (!"edition".equals(task.getType()) || task.getLayer() == null) continue;
       var layer = profile.getLayers().stream().filter(item ->
@@ -58,6 +62,21 @@ public abstract class ProfileMapper {
       task.setWfsAttributeSchema(schema);
       task.setWfsAttributePolicy(schema == null ? null :
           org.sitmun.authorization.editing.WfsAttributePolicy.effective(layer.get(), profile.getTasks(), schema));
+      if (schema != null && processed.add(task.getLayer()) && wfsQueryProfile != null) {
+        var config = wfsQueryProfile.publish(layer.get(), profile.getTasks(), published, schema, task.getWfsAttributePolicy());
+        if (config != null && config.panel() != null && config.panel().actions() != null && !config.panel().actions().isEmpty()) {
+          String url = task.getUrl();
+          if (url != null && url.matches("(?i).*/proxy/\\d+/\\d+/WFS/\\d+/\\d+$")
+              && profile.getContext() != null && !org.sitmun.infrastructure.security.core.SecurityConstants.PUBLIC_PRINCIPAL
+                  .equals(profile.getContext().getUsername())) {
+            task.setWfsActionUrl(url.replaceFirst("(?i)/WFS/\\d+/(\\d+)$", "/WFS-ACTION/$1"));
+          } else {
+            config = new org.sitmun.authorization.editing.WfsFieldQueries(config.version(), config.cartographyId(),
+                config.featureType(), config.bindings(), config.panel().withActions(null));
+          }
+        }
+        task.setWfsFieldQueries(config);
+      }
     }
   }
 

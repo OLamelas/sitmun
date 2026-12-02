@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import javax.xml.namespace.QName;
 import javax.xml.stream.XMLStreamException;
 import org.w3c.dom.Element;
@@ -16,10 +17,47 @@ public record WfsAttributeSchema(String featureType, List<Attribute> attributes)
       "MultiPointPropertyType", "LineStringPropertyType", "MultiLineStringPropertyType",
       "CurvePropertyType", "MultiCurvePropertyType", "PolygonPropertyType", "MultiPolygonPropertyType",
       "SurfacePropertyType", "MultiSurfacePropertyType", "MultiGeometryPropertyType");
-  public record Attribute(String name, String namespace, String type, boolean geometry, boolean generated) {
+  private static final Set<String> SCALARS = Set.of("string", "normalizedString", "token", "boolean", "byte", "short",
+      "int", "long", "integer", "nonNegativeInteger", "positiveInteger", "nonPositiveInteger", "negativeInteger",
+      "unsignedByte", "unsignedShort", "unsignedInt", "unsignedLong", "decimal", "float", "double",
+      "date", "dateTime", "time", "anyURI");
+
+  public record Attribute(String name, String namespace, String type, boolean geometry, boolean generated,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String scalarType) {
+    public Attribute(String name, String namespace, String type, boolean geometry, boolean generated) {
+      this(name, namespace, type, geometry, generated, !geometry && type.startsWith("{" + XSD + "}")
+          && SCALARS.contains(type.substring(type.indexOf('}') + 1)) ? type.substring(type.indexOf('}') + 1) : null);
+    }
     public QName identity() { return new QName(namespace, name); }
     /** Policy/wire identity retains the empty namespace, unlike QName.toString(). */
     public String expandedName() { return "{" + namespace + "}" + name; }
+  }
+
+  private static String scalarType(Element schema, Element element, QName type, Set<QName> active)
+      throws XMLStreamException {
+    if (type == null) {
+      var inline = WfsXml.children(element).stream().filter(child ->
+          WfsXml.name(child).equals(new QName(XSD, "simpleType"))).toList();
+      return inline.size() == 1 ? scalarRestriction(schema, inline.get(0), active) : null;
+    }
+    if (XSD.equals(type.getNamespaceURI())) return SCALARS.contains(type.getLocalPart()) ? type.getLocalPart() : null;
+    if (!schema.getAttribute("targetNamespace").equals(type.getNamespaceURI()) || active.size() >= 32 || !active.add(type))
+      return null;
+    try {
+      var named = WfsXml.children(schema).stream().filter(child -> WfsXml.name(child).equals(new QName(XSD, "simpleType"))
+          && type.getLocalPart().equals(child.getAttribute("name"))).toList();
+      return named.size() == 1 ? scalarRestriction(schema, named.get(0), active) : null;
+    } finally {
+      active.remove(type);
+    }
+  }
+
+  private static String scalarRestriction(Element schema, Element simpleType, Set<QName> active) throws XMLStreamException {
+    var restrictions = WfsXml.children(simpleType).stream()
+        .filter(child -> WfsXml.name(child).equals(new QName(XSD, "restriction")) && child.hasAttribute("base")).toList();
+    return restrictions.size() == 1
+        ? scalarType(schema, restrictions.get(0), WfsXml.expand(restrictions.get(0), restrictions.get(0).getAttribute("base")), active)
+        : null;
   }
 
   public Attribute property(Element context, String raw) throws XMLStreamException {
@@ -138,7 +176,11 @@ public record WfsAttributeSchema(String featureType, List<Attribute> attributes)
                 && !Set.of("true", "false").contains(generation.get(0).getTextContent().trim()))
               throw new XMLStreamException("Ambiguous generation metadata");
             boolean generated = generation.size() == 1 && "true".equals(generation.get(0).getTextContent().trim());
-            fields.add(new Attribute(identity.getLocalPart(), identity.getNamespaceURI(), type == null ? "complex" : type.toString(), geometry, generated));
+            String occurrences = child.getAttribute("maxOccurs");
+            String scalar = !geometry && (occurrences.isEmpty() || "1".equals(occurrences))
+                ? scalarType(schema, source, type, new HashSet<>()) : null;
+            fields.add(new Attribute(identity.getLocalPart(), identity.getNamespaceURI(), type == null ? "complex" : type.toString(),
+                geometry, generated, scalar));
           }
           default -> throw new XMLStreamException("Unsupported feature schema structure");
         }

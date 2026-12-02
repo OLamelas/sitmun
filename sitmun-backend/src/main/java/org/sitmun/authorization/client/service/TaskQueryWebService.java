@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.sitmun.authorization.client.dto.TaskDto;
 import org.sitmun.authorization.client.support.ProxyUrlBuilder;
+import org.sitmun.authorization.editing.WfsQueryTaskContract;
 import org.sitmun.domain.application.Application;
 import org.sitmun.domain.task.Task;
 import org.sitmun.domain.task.parameter.TaskParameter;
@@ -35,6 +36,7 @@ import org.springframework.stereotype.Component;
 public class TaskQueryWebService implements TaskMapper {
 
   private final TaskParameterProcessor taskParameterProcessor;
+  @org.springframework.beans.factory.annotation.Autowired private WfsQueryTaskContract wfsQueries;
 
   @Value("${sitmun.proxy-middleware.url:}")
   private String proxyUrl;
@@ -110,6 +112,14 @@ public class TaskQueryWebService implements TaskMapper {
         .scope(scope)
         .parameters(parametersDto)
         .url(url)
+        .wfsReadUrl(wfsQueries != null && wfsQueries.describe(task) != null
+            ? ProxyUrlBuilder.forScopedResource(
+                proxyUrl,
+                application,
+                territory,
+                WfsQueryTaskContract.API_ROUTE,
+                String.valueOf(task.getId()))
+            : null)
         .mimeType(mimeType)
         .filename(filename)
         .build();

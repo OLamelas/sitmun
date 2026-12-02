@@ -138,18 +138,49 @@ public class WfsMetadataResolver {
   }
 
   byte[] fetch(URI uri, String user, String password) throws IOException {
+    return fetch(uri, "application/xml,text/xml", basicHeaders(user, password));
+  }
+
+  byte[] featureJson(WfsEditingPolicy.Destination destination, String user, String password, String type, String id)
+      throws IOException {
+    var builder = metadataUrl(destination.endpoint(), destination.fixed());
+    var params = builder.build(true).getQueryParams();
+    if (params.keySet().stream().anyMatch(key -> Set.of("FEATUREID", "RESOURCEID", "OUTPUTFORMAT", "SRSNAME",
+        "MAXFEATURES", "COUNT", "STARTINDEX", "PROPERTYNAME").contains(key.toUpperCase(java.util.Locale.ROOT)))) {
+      throw new IOException("Configured parameters conflict with feature verification");
+    }
+    String version = params.entrySet().stream().filter(entry -> "VERSION".equalsIgnoreCase(entry.getKey()))
+        .flatMap(entry -> entry.getValue().stream()).findFirst().orElse("1.1.0");
+    if (!Set.of("1.0.0", "1.1.0", "2.0.0").contains(version)) throw new IOException("Unsupported WFS version");
+    if (params.keySet().stream().noneMatch("VERSION"::equalsIgnoreCase)) builder.queryParam("VERSION", version);
+    boolean versionTwo = "2.0.0".equals(version);
+    builder.queryParam("SERVICE", "WFS").queryParam("REQUEST", "GetFeature")
+        .queryParam(versionTwo ? "TYPENAMES" : "TYPENAME", URLEncoder.encode(type, StandardCharsets.UTF_8))
+        .queryParam(versionTwo ? "RESOURCEID" : "FEATUREID", URLEncoder.encode(id, StandardCharsets.UTF_8))
+        .queryParam(versionTwo ? "COUNT" : "MAXFEATURES", 2)
+        .queryParam("SRSNAME", "EPSG:4326").queryParam("OUTPUTFORMAT", "application%2Fjson");
+    return fetch(builder.build(true).toUri(), "application/json", basicHeaders(user, password));
+  }
+
+  static Map<String, String> basicHeaders(String user, String password) {
+    if (user == null || user.isBlank() || password == null || password.isBlank()) return Map.of();
+    String credentials = user + ":" + password;
+    return Map.of("Authorization", "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  byte[] fetch(URI uri, String accept, Map<String, String> headers) throws IOException {
+    return fetchResponse(uri, accept, headers).body();
+  }
+
+  record Fetched(byte[] body, boolean truncated) {}
+
+  Fetched fetchResponse(URI uri, String accept, Map<String, String> headers) throws IOException {
     HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
     connection.setInstanceFollowRedirects(false);
     connection.setConnectTimeout(TIMEOUT_MS);
     connection.setReadTimeout(TIMEOUT_MS);
-    connection.setRequestProperty("Accept", "application/xml,text/xml");
-    if (user != null && !user.isBlank() && password != null && !password.isBlank()) {
-      String credentials = user + ":" + password;
-      connection.setRequestProperty(
-          "Authorization",
-          "Basic "
-              + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)));
-    }
+    connection.setRequestProperty("Accept", accept);
+    headers.forEach(connection::setRequestProperty);
     long deadline = System.nanoTime() + Duration.ofMillis(TIMEOUT_MS * 2L).toNanos();
     try {
       if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > MAX_BYTES) {
@@ -165,7 +196,8 @@ public class WfsMetadataResolver {
           }
           output.write(buffer, 0, count);
         }
-        return output.toByteArray();
+        return new Fetched(output.toByteArray(), "true".equalsIgnoreCase(
+            connection.getHeaderField(org.sitmun.proxy.contract.ProxyHeaders.TRUNCATED)));
       }
     } finally {
       connection.disconnect();

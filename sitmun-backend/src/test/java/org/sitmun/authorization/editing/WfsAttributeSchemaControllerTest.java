@@ -115,7 +115,7 @@ class WfsAttributeSchemaControllerTest {
             </x:sequence></x:complexType></x:element>
           </x:schema>
           """);
-    }).when(metadata).fetch(any(), any(), any());
+    }).when(metadata).fetch(any(), anyString(), anyString());
   }
 
   @Test
@@ -139,9 +139,9 @@ class WfsAttributeSchemaControllerTest {
     when(cartographies.findForWfsDiscoveryById(9404)).thenReturn(Optional.of(layer));
     layer.setLayers(List.of("menorca:roads", "menorca:shops"));
     mvc.perform(get(URL)).andExpect(status().isUnprocessableEntity());
-    verify(metadata, never()).fetch(any(), any(), any());
+    verify(metadata, never()).fetch(any(), anyString(), anyString());
     layer.setLayers(List.of("menorca:roads"));
-    doReturn(bytes("<invalid/>")).when(metadata).fetch(any(), any(), any());
+    doReturn(bytes("<invalid/>")).when(metadata).fetch(any(), anyString(), anyString());
     mvc.perform(get(URL)).andExpect(status().isUnprocessableEntity());
   }
 
@@ -172,7 +172,7 @@ class WfsAttributeSchemaControllerTest {
   @WithMockUser(roles = "ADMIN")
   void logsOnlySafeStageAndCategoryAndKeepsThePublicErrorGeneric() throws Exception {
     doThrow(new UnknownHostException("http://user:secret-password@sensitive.test/?token=secret"))
-        .when(metadata).fetch(any(), any(), any());
+        .when(metadata).fetch(any(), anyString(), anyString());
     var logger = (Logger) LoggerFactory.getLogger(WfsAttributeSchemaController.class);
     var captured = new ListAppender<ILoggingEvent>();
     captured.start();

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -110,7 +111,7 @@ class WfsAttributeSchemaPersistenceTest {
                   .getBytes(StandardCharsets.UTF_8);
             })
         .when(metadata)
-        .fetch(any(), any(), any());
+        .fetch(any(), anyString(), anyString());
   }
 
   @AfterEach
@@ -139,7 +140,7 @@ class WfsAttributeSchemaPersistenceTest {
 
     assertEquals(WfsDiscoveryException.Stage.CONFIGURATION, failure.stage());
     assertEquals(WfsDiscoveryException.Category.LAZY_INITIALIZATION, failure.category());
-    verify(metadata, never()).fetch(any(), any(), any());
+    verify(metadata, never()).fetch(any(), anyString(), anyString());
   }
 
   @ParameterizedTest
@@ -155,7 +156,7 @@ class WfsAttributeSchemaPersistenceTest {
         .andExpect(jsonPath("$.attributes[0].name").value("name"))
         .andExpect(jsonPath("$.attributes[0].namespace").value("urn:discovery"));
 
-    verify(metadata, times(2)).fetch(any(), any(), any());
+    verify(metadata, times(2)).fetch(any(), anyString(), anyString());
   }
 
   @Test
@@ -163,7 +164,7 @@ class WfsAttributeSchemaPersistenceTest {
   void discoveryLookupIsNotExposedAsARepositorySearch() throws Exception {
     mvc.perform(get("/api/cartographies/search/findForWfsDiscoveryById").param("id", "1"))
         .andExpect(status().isNotFound());
-    verify(metadata, never()).fetch(any(), any(), any());
+    verify(metadata, never()).fetch(any(), anyString(), anyString());
   }
 
   private void createLayer(boolean parameters) {

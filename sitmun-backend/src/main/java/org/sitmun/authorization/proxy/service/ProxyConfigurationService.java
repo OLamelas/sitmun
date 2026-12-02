@@ -91,6 +91,7 @@ public class ProxyConfigurationService {
   private final CartographyServiceParameterRepository cartographyServiceParameterRepository;
 
   private final SqlTaskBinder sqlTaskBinder;
+  private final org.sitmun.authorization.editing.WfsQueryTaskContract wfsQueries;
 
   @Value("${sitmun.proxy-middleware.config-response-validity-in-seconds:3600}")
   private int responseValidityTime;
@@ -133,6 +134,7 @@ public class ProxyConfigurationService {
     this.cartographyRepository = cartographyRepository;
     this.cartographyServiceParameterRepository = cartographyServiceParameterRepository;
     this.sqlTaskBinder = new SqlTaskBinder(systemVariableResolver);
+    this.wfsQueries = new org.sitmun.authorization.editing.WfsQueryTaskContract(taskParameterProcessor, systemVariableResolver);
   }
 
   private WmsPayloadDto getOgcWmsConfiguration(
@@ -288,6 +290,9 @@ public class ProxyConfigurationService {
   }
 
   private JdbcPayloadDto getDatasourceConfiguration(Task task, RequestCoordinates coordinates) {
+    if (org.sitmun.authorization.editing.WfsActionTaskContract.marked(task)) {
+      throw new BadRequestException("A WFS write task cannot be run as a read query");
+    }
     DatabaseConnection databaseConnection = task.getConnection();
     String sql = getSqlByTask(task);
 
@@ -440,6 +445,10 @@ public class ProxyConfigurationService {
 
     Objects.requireNonNull(coordinates, "coordinates");
 
+    if (org.sitmun.authorization.editing.WfsQueryTaskContract.route(configProxyRequestDto.getType())) {
+      return getWfsReadConfiguration(configProxyRequestDto, expirationTimeToken, coordinates);
+    }
+
     AtomicReference<PayloadDto> payload = new AtomicReference<>(null);
     AtomicReference<String> configType = new AtomicReference<>("");
     if (TYPE_SQL.equalsIgnoreCase(configProxyRequestDto.getType())) {
@@ -507,6 +516,8 @@ public class ProxyConfigurationService {
       ConfigProxyRequestDto configProxyRequestDto,
       RequestCoordinates coordinates) {
     Objects.requireNonNull(coordinates, "coordinates");
+    // This route was built from the validated request in a single pass.
+    if (org.sitmun.authorization.editing.WfsQueryTaskContract.route(configProxyRequestDto.getType())) return;
 
     PayloadDto payload = configProxyDto.getPayload();
 
@@ -575,6 +586,69 @@ public class ProxyConfigurationService {
     }
 
     addPagination(pagination.limit(), pagination.offset(), payload);
+  }
+
+  private ConfigProxyDto getWfsReadConfiguration(ConfigProxyRequestDto request, long expiration, RequestCoordinates coordinates) {
+    if (!"GET".equals(request.getMethod()) || request.getRequestBody() != null || request.getCartographyId() != null) {
+      throw new BadRequestException("WFS queries require GET");
+    }
+    Task task = taskRepository.findById(request.getTypeId())
+        .orElseThrow(() -> new BadRequestException("Unknown WFS query"));
+    var contract = wfsQueries.describe(task);
+    boolean sql = org.sitmun.authorization.editing.WfsQueryTaskContract.SQL_ROUTE.equalsIgnoreCase(request.getType());
+    if (contract == null || !(sql ? TYPE_SQL : TYPE_API).equals(contract.scope())) {
+      throw new BadRequestException("Incompatible WFS read query");
+    }
+    Map<String, String> client = request.getParameters() == null ? Map.of() : request.getParameters();
+    validateWfsReadInputs(contract, client);
+    List<TaskParameter> declared = taskParameterProcessor.parse(task);
+    PayloadDto payload;
+    if (sql) {
+      JdbcPayloadDto jdbc = getDatasourceConfiguration(task, coordinates);
+      BoundSql bound = sqlTaskBinder.bind(jdbc.getSql(), declared, client, coordinates);
+      jdbc.setSql(bound.sql());
+      jdbc.setParameters(bound.parameters());
+      payload = jdbc;
+    } else {
+      payload = wfsReadApi(task, coordinates, declared, client);
+    }
+    long expires = expiration > 0 ? expiration / 1000 : System.currentTimeMillis() / 1000 + responseValidityTime;
+    return ConfigProxyDto.builder().type(contract.scope()).exp(expires).payload(payload).build();
+  }
+
+  private void validateWfsReadInputs(org.sitmun.authorization.editing.WfsQueryTaskContract.Query contract, Map<String, String> client) {
+    var allowed = contract.parameters().stream().map(p -> p.name()).collect(java.util.stream.Collectors.toSet());
+    if (!allowed.containsAll(client.keySet()) || client.values().stream().anyMatch(v -> !StringUtils.hasText(v) || v.length() > 4096)
+        || contract.parameters().stream().anyMatch(p -> p.required() && !client.containsKey(p.name()))) {
+      throw new BadRequestException("Invalid or missing WFS query parameters");
+    }
+    ClientRequestParameters.of(client).rejectSystemVariables(taskParameterProcessor);
+  }
+
+  private WmsPayloadDto wfsReadApi(Task task, RequestCoordinates coordinates,
+      List<TaskParameter> declared, Map<String, String> client) {
+    var http = getHttpApiConfiguration(task, coordinates);
+    http.setBody(null);
+    var parameters = taskParameterProcessor.buildEffectiveParameters(declared, client, coordinates);
+    var template = http.getUri();
+    try {
+      var variables = org.sitmun.infrastructure.util.UriTemplateExpander.getVariableNames(template);
+      if (variables.stream().anyMatch(name -> !StringUtils.hasText(parameters.get(name)))) {
+        throw new BadRequestException("Missing URI template value");
+      }
+      var fixed = org.sitmun.authorization.editing.WfsQueryTaskContract.templateDestination(template);
+      org.sitmun.authorization.editing.WfsQueryTaskContract.validatePathInputs(template, parameters);
+      Map<String, String> supplied = new LinkedHashMap<>(parameters);
+      supplied.entrySet().removeIf(entry -> !StringUtils.hasText(entry.getValue()));
+      httpUserParametrizationDecorator.apply(supplied, http);
+      var expanded = org.sitmun.authorization.editing.WfsQueryTaskContract.destination(http.getUri());
+      if (!fixed.getRawAuthority().equals(expanded.getRawAuthority()) || !fixed.getScheme().equals(expanded.getScheme())) {
+        throw new BadRequestException("Invalid WFS query destination");
+      }
+      return http;
+    } catch (IllegalArgumentException ex) {
+      throw new BadRequestException("Invalid WFS query destination or template");
+    }
   }
 
   /**

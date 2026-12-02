@@ -28,6 +28,9 @@ public interface TaskRepository
   Iterable<Task> findAllByTypeId(@NonNull Integer typeId);
 
   @RestResource(exported = false)
+  List<Task> findByCartographyId(Integer cartographyId);
+
+  @RestResource(exported = false)
   @Query(
       """
       select case when count(task) > 0 then true else false end

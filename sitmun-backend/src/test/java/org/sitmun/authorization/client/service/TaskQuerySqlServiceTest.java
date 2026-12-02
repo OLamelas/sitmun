@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.sitmun.authorization.client.dto.TaskDto;
 import org.sitmun.authorization.client.dto.profile.QueryParameter;
+import org.sitmun.authorization.editing.WfsQueryTaskContract;
 import org.sitmun.domain.application.Application;
 import org.sitmun.domain.task.Task;
 import org.sitmun.domain.task.parameter.TaskParameterProcessor;
@@ -323,5 +324,27 @@ class TaskQuerySqlServiceTest {
     TaskDto result = service.map(task, application, territory);
     assertEquals(
         TYPE_STRING, ((QueryParameter) result.getParameters().get("noExplicitType")).type());
+  }
+
+  @Test
+  @DisplayName("map publishes the scoped WFS SQL read URL")
+  void mapPublishesWfsSqlReadUrl() {
+    Task task = mock(Task.class);
+    Application application = mock(Application.class);
+    Territory territory = mock(Territory.class);
+    when(task.getId()).thenReturn(201);
+    when(application.getId()).thenReturn(1);
+    when(territory.getId()).thenReturn(2);
+    when(task.getProperties()).thenReturn(null);
+
+    WfsQueryTaskContract queries = mock(WfsQueryTaskContract.class);
+    when(queries.describe(task))
+        .thenReturn(new WfsQueryTaskContract.Query(201, "query", SCOPE_SQL, List.of()));
+    ReflectionTestUtils.setField(service, "wfsQueries", queries);
+
+    TaskDto result = service.map(task, application, territory);
+
+    assertEquals(
+        "http://localhost:8080/middleware/proxy/1/2/WFS-SQL/201", result.getWfsReadUrl());
   }
 }

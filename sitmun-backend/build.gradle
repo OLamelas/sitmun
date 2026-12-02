@@ -67,6 +67,8 @@ dependencies {
   implementation libs.oracle.jdbc
   implementation libs.hibernate.community.dialects
   implementation libs.mssql.jdbc
+  implementation libs.proj4j
+  implementation libs.proj4j.epsg
 
   // Database migration
   implementation libs.spring.boot.starter.liquibase

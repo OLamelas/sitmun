@@ -122,6 +122,14 @@ public class TaskDto {
   private org.sitmun.authorization.editing.WfsAttributePolicy wfsAttributePolicy;
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private org.sitmun.authorization.editing.WfsAttributeSchema wfsAttributeSchema;
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private org.sitmun.authorization.editing.WfsFieldQueries wfsFieldQueries;
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private String wfsReadUrl;
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  private Map<String, String> wfsReadInputTypes;
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private String wfsActionUrl;
 
   /**
    * @deprecated Prefer {@linkplain #layer} ({@code layer/<id>}). Bare numeric legacy form.

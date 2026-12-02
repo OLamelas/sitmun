@@ -5,6 +5,7 @@ import static org.sitmun.domain.DomainConstants.Tasks.*;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.sitmun.authorization.editing.WfsQueryTaskContract;
 import org.sitmun.authorization.proxy.dto.ConfigProxyRequestDto;
 import org.sitmun.domain.application.ApplicationRepository;
 import org.sitmun.domain.role.RoleRepository;
@@ -50,7 +51,7 @@ public class TaskResourceAccessValidator implements ResourceAccessValidator {
 
   @Override
   public boolean supports(String type) {
-    return SUPPORTED_TYPES.stream().anyMatch(t -> t.equalsIgnoreCase(type));
+    return WfsQueryTaskContract.route(type) || SUPPORTED_TYPES.stream().anyMatch(t -> t.equalsIgnoreCase(type));
   }
 
   @Override

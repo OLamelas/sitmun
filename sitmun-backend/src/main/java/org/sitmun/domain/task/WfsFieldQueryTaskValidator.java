@@ -1,0 +1,115 @@
+package org.sitmun.domain.task;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.IntFunction;
+import lombok.RequiredArgsConstructor;
+import org.sitmun.authorization.editing.WfsAttributePolicy;
+import org.sitmun.authorization.editing.WfsActionTaskContract;
+import org.sitmun.authorization.editing.WfsEditingPolicy;
+import org.sitmun.authorization.editing.WfsFieldQueries;
+import org.sitmun.authorization.editing.WfsFieldQueryValidation;
+import org.sitmun.authorization.editing.WfsQueryTaskContract;
+import org.sitmun.authorization.editing.WfsQueryTaskContract.Query;
+import org.sitmun.domain.DomainConstants.Tasks;
+import org.sitmun.infrastructure.persistence.type.map.HashMapConverter;
+import org.springframework.data.rest.core.RepositoryConstraintViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+@Component
+@RequiredArgsConstructor
+class WfsFieldQueryTaskValidator implements TaskValidator {
+  private final JdbcTemplate jdbc;
+  private final TaskRepository tasks;
+  private final WfsEditingPolicy editing;
+  private final WfsFieldQueryValidation validation;
+  private final WfsQueryTaskContract queries;
+  private final WfsActionTaskContract actions;
+
+  @Override
+  public boolean accept(Task task) {
+    return getProperties(task).get(WfsFieldQueries.KEY) != null;
+  }
+
+  @Override
+  public void validate(Task task) {
+    var raw = getProperties(task).get(WfsFieldQueries.KEY);
+    try {
+      var persisted = persisted(task.getId());
+      if (Objects.equals(persisted.raw(), raw)) return;
+      var config = validation.read(raw);
+      if (isRemoval(config, persisted.raw())) return;
+      validateChanges(task, config, persisted);
+    } catch (Exception failure) {
+      var errors = init(task);
+      errors.rejectValue("properties", "wfsFieldQueries.invalid",
+          failure instanceof IllegalArgumentException ? failure.getMessage() : "WFS query configuration could not be verified");
+      throw new RepositoryConstraintViolationException(errors);
+    }
+  }
+
+  private void validateChanges(Task task, WfsFieldQueries config, Persisted persisted) throws Exception {
+    if (!Tasks.isCartographyEditionTask(task) || !Objects.equals(task.getCartography().getId(), persisted.cartography())) {
+      throw new IllegalArgumentException("Save the WFS cartography before configuring queries");
+    }
+    var schema = editing.describe(task.getCartography());
+    if (!validation.compatible(config, persisted.cartography(), schema)) {
+      throw new IllegalArgumentException("The WFS query configuration belongs to a different cartography or feature type");
+    }
+    var before = previousConfig(persisted.raw());
+    if (!validation.compatible(before, persisted.cartography(), schema)) before = null;
+    var previousBindings = before == null ? List.<WfsFieldQueries.Binding>of() : before.bindings();
+    var policy = WfsAttributePolicy.effective(task.getCartography(), List.of(task), schema);
+    var cache = new HashMap<Integer, Query>();
+    IntFunction<Query> lookup = id -> {
+      if (!cache.containsKey(id)) cache.put(id, tasks.findById(id).map(queries::describe).orElse(null));
+      return cache.get(id);
+    };
+    for (var binding : config.bindings()) {
+      if (!previousBindings.contains(binding)) validation.binding(binding, schema, policy, lookup);
+    }
+    validation.dependencies(config.bindings());
+    if (config.panel() != null && (before == null || !config.panel().equals(before.panel()))) {
+      validation.panel(config.panel(), schema, policy, lookup);
+      var configuredActions = config.panel().actions();
+      if (configuredActions != null) {
+        if (configuredActions.size() > 8 || configuredActions.stream().anyMatch(Objects::isNull)
+            || configuredActions.stream().map(WfsFieldQueries.Action::taskId).distinct().count() != configuredActions.size()) {
+          throw new IllegalArgumentException("Each batch action must reference a distinct write task");
+        }
+        for (var action : configuredActions) {
+          validation.action(action, schema, policy, lookup, id -> tasks.findById(id).map(actions::describe).orElse(null));
+        }
+      }
+    }
+  }
+
+  private boolean isRemoval(WfsFieldQueries config, Object rawBefore) {
+    var before = previousConfig(rawBefore);
+    return before != null && before.cartographyId() == config.cartographyId()
+        && before.featureType().equals(config.featureType())
+        && new java.util.HashSet<>(config.bindings()).size() == config.bindings().size()
+        && before.bindings().containsAll(config.bindings())
+        && (config.panel() == null || Objects.equals(before.panel(), config.panel()));
+  }
+
+  private WfsFieldQueries previousConfig(Object raw) {
+    try {
+      return validation.read(raw);
+    } catch (RuntimeException invalid) {
+      return null;
+    }
+  }
+
+  private Persisted persisted(Integer id) {
+    if (id == null) return new Persisted(null, null);
+    return jdbc.query("SELECT TAS_GIID, TAS_PARAMS FROM STM_TASK WHERE TAS_ID = ?", (rs, row) -> {
+      var properties = new HashMapConverter().convertToEntityAttribute(rs.getString(2));
+      return new Persisted(rs.getObject(1, Integer.class), properties == null ? null : properties.get(WfsFieldQueries.KEY));
+    }, id).stream().findFirst().orElseGet(() -> new Persisted(null, null));
+  }
+
+  private record Persisted(Integer cartography, Object raw) {}
+}

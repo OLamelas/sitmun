@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.sitmun.authorization.proxy.sql.SqlPlaceholderScanner;
 import org.sitmun.authorization.proxy.sql.SqlScan;
+import org.sitmun.authorization.editing.WfsActionTaskContract;
 import org.sitmun.domain.task.parameter.TaskParameter;
 import org.sitmun.domain.task.parameter.TaskParameterProcessor;
 import org.sitmun.infrastructure.util.ParameterValidator;
@@ -135,7 +136,13 @@ public class TaskQueryValidator implements TaskValidator {
     }
     Object command = properties.get(PROPERTY_COMMAND);
     String sql = command == null ? "" : String.valueOf(command);
-    SqlScan scan = SqlPlaceholderScanner.scan(sql, declared, systemNames);
+    boolean write = WfsActionTaskContract.marked(task);
+    if (write && (!WfsActionTaskContract.postgres(task) || !WfsActionTaskContract.safeStatement(sql))) {
+      errors.rejectValue(ERRORS_PROPERTIES_FIELD, "wfsWrite.invalid",
+          "WFS actions require one PostgreSQL INSERT, UPDATE or DELETE without comments or transaction control");
+    }
+    SqlScan scan = write ? SqlPlaceholderScanner.scanWrite(sql, declared, systemNames)
+        : SqlPlaceholderScanner.scan(sql, declared, systemNames);
     for (SqlScan.Violation violation : scan.violations()) {
       String where =
           violation.name() == null

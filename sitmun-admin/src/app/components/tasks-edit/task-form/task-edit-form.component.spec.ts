@@ -339,6 +339,52 @@ describe('TaskEditFormComponent', () => {
       expect(component.entityForm.get('wfsAttributePolicy')?.value).toEqual(expected);
     });
 
+    it('blocks the save while a WFS query assignment is pending and never sends an incomplete configuration', async () => {
+      const original = {scope: 'feat-edit', fields, unknown};
+      await openTask(original);
+      await loadSchema('urn:a');
+      const permissions = fixture.debugElement.query(By.directive(WfsAttributePermissionsComponent))
+        .componentInstance as WfsAttributePermissionsComponent;
+      component.entityForm.get('pendingWfsQueries')!.setValue([{field: '{urn:a}name', queryTaskId: 5, taskName: 'Cens'}]);
+      component.entityForm.markAsDirty();
+      fixture.detectChanges();
+      expect(permissions.pendingQueries).toEqual([{field: '{urn:a}name', queryTaskId: 5, taskName: 'Cens'}]);
+      expect(component.hasPendingWfsQueries).toBe(true);
+      expect(component.canSaveEntity).toBe(false);
+      expect(await component.onSaveButtonClicked()).toBe(false); // saving is blocked, so nothing is sent
+      expect(component.pendingWfsQuerySummary).toContain('{urn:a}name → Cens');
+      const alert = Array.from(fixture.nativeElement.querySelectorAll('[role=alert]'))
+        .find((element: HTMLElement) => element.textContent?.includes('wfsQuery.pendingSaveBlocked'));
+      expect(alert).toBeDefined();
+      // `nativeElement` is untyped, so Array.from would otherwise infer an unknown element type.
+      const clear = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+        .find((button) => button.textContent?.includes('wfsQuery.clearPending'))!;
+      clear.click();
+      fixture.detectChanges();
+      expect(component.hasPendingWfsQueries).toBe(false);
+      expect(permissions.pendingQueries).toEqual([]);
+      expect(component.canSaveEntity).toBe(true);
+
+      const saving = component.onSaveButtonClicked();
+      const update = http.expectOne({method: 'PUT', url: '/api/tasks/7'});
+      expect(update.request.body).not.toHaveProperty('pendingWfsQueries');
+      expect(update.request.body.properties).not.toHaveProperty('wfsFieldQueries');
+      expect(update.request.body.properties).toEqual(original); // the pending draft never reaches the backend
+      const persisted = {id: 7, name: 'Road permissions', groupId: 1, cartographyId: 8,
+        connectionId: null, properties: update.request.body.properties, _links: links};
+      update.flush(persisted);
+      await settle();
+      http.expectOne('/api/tasks/7?projection=view').flush(persisted);
+      await settle();
+      http.expectOne({method: 'DELETE', url: '/api/tasks/7/connection'}).flush(null);
+      await settle();
+      http.expectOne({method: 'PUT', url: '/api/tasks/7/cartography'}).flush(null);
+      await settle();
+      http.expectOne('/api/tasks/7?projection=view').flush(persisted);
+      await saving;
+      expect(component.entityForm.get('pendingWfsQueries')?.value).toEqual([]);
+    });
+
     it('retains the original DB field grid and its add/edit capabilities', async () => {
       await openTask({scope: 'db-edit', fields, unknown});
       expect(fixture.nativeElement.querySelector('app-wfs-attribute-permissions')).toBeNull();

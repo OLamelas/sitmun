@@ -5,6 +5,14 @@ if (typeof window !== 'undefined') {
     teardown: {destroyAfterEach: false},
   });
 
+  // The dialog clones plain JSON configuration; this jsdom version does not provide structuredClone.
+  if (typeof globalThis.structuredClone !== 'function') {
+    Object.defineProperty(globalThis, 'structuredClone', {
+      configurable: true,
+      value: <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value))
+    });
+  }
+
   const mock = () => {
     let storage: {[key: string]: string} = {};
     return {

@@ -11,7 +11,7 @@ export interface WfsAttributePolicy {
 
 export interface WfsAttributeSchema {
   featureType: string;
-  attributes: {name: string; namespace: string; type: string; geometry: boolean; generated: boolean}[];
+  attributes: {name: string; namespace: string; type: string; geometry: boolean; generated: boolean; scalarType?: string}[];
 }
 
 export interface WfsPermissionRow {

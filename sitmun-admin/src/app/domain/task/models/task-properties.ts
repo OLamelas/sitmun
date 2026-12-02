@@ -19,6 +19,13 @@ export class TaskPropertiesContract {
     if (policy !== undefined) result['wfsAttributePolicy'] = policy;
     return result;
   }
+
+  public static withWfsFieldQueries(properties: TaskProperties | null | undefined, queries: unknown): TaskProperties {
+    const result = this.fromRaw(properties);
+    if (queries == null) delete result['wfsFieldQueries'];
+    else result['wfsFieldQueries'] = queries;
+    return result;
+  }
   private static readonly SCOPE = 'scope';
   private static readonly COMMAND = 'command';
   private static readonly PARAMETERS = 'parameters';

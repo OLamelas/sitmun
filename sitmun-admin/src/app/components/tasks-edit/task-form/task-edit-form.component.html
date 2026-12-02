@@ -217,7 +217,18 @@
             [taskContext]="entityForm"
             [formats]="codeList('cartographyParameter.format')"
             [policy]="entityForm.get('wfsAttributePolicy').value"
+            [queryConfigurationAvailable]="queryConfigurationAvailable"
+            [fieldQueries]="entityForm.get('wfsFieldQueries').value"
+            [pendingQueries]="entityForm.get('pendingWfsQueries').value"
+            (fieldQueriesChange)="entityForm.get('wfsFieldQueries').setValue($event); entityForm.markAsDirty()"
+            (pendingQueriesChange)="entityForm.get('pendingWfsQueries').setValue($event); entityForm.markAsDirty()"
             (policyChange)="entityForm.get('wfsAttributePolicy').setValue($event); entityForm.markAsDirty()" />
+          @if (hasPendingWfsQueries) {
+            <p role="alert">{{ 'wfsQuery.pendingSaveBlocked' | translate:{fields: pendingWfsQuerySummary} }}</p>
+            <button mat-button type="button" (click)="clearPendingWfsQueries()">
+              {{ 'wfsQuery.clearPending' | translate }}
+            </button>
+          }
         }
         @if (dataLoaded && isDBEditionScope()) {
           <app-relation-grid

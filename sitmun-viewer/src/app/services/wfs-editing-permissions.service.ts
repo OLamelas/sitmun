@@ -8,7 +8,7 @@ import { NotificationService } from '../notifications/services/NotificationServi
 
 import { CommonService } from '../api/services/common.service';
 import { MapFeaturePanelService } from './map-feature-panel.service';
-import { editingTask } from './wfs-editing-identity';
+import { editingTask, editingTasks } from './wfs-editing-identity';
 import { getWfsEditingTabId, resolveWfsEditingTabId } from './wfs-editing-tab';
 import {effectiveWfsAttributeAccess, enforceWfsAttributeTransaction, isNewWfsFeature, wfsAttributeDelta} from '../utils/wfs-attribute-policy';
 import { loadVerifiedWfsAttributeSchema } from '../utils/wfs-attribute-schema';
@@ -111,6 +111,11 @@ export class WfsEditingPermissionsService implements OnDestroy {
       if (await this.revalidateSave(state, layer)) recover();
     });
     this.replace(state, control, 'sitmunAttributeAccess', () => effectiveWfsAttributeAccess(state.profile, control.layer));
+    this.replace(state, control, 'sitmunFieldQueries', () => {
+      const definitions = editingTasks(state.profile, control.layer).filter((task) => task.wfsFieldQueries?.version === 1);
+      return definitions.length === 1 ? {config: definitions[0].wfsFieldQueries, tasks: state.profile.tasks,
+        actionUrl: definitions[0].wfsActionUrl, user: state.identity} : undefined;
+    });
     this.replace(state, control, 'sitmunIsNewFeature', (feature: any) => isNewWfsFeature(control, feature));
     this.replace(state, control, 'sitmunAttributeDelta', (feature: any, original: any) => wfsAttributeDelta(
       original.getData(), feature.getData(), effectiveWfsAttributeAccess(state.profile, control.layer),

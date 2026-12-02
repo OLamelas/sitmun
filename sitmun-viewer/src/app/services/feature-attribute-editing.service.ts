@@ -909,6 +909,11 @@ export class FeatureAttributeEditingService implements OnDestroy {
       view.setInput('state', update.state);
       view.setInput('fields', update.fields);
       view.setInput('issues', update.issues);
+      view.setInput('fieldQueries', update.state === 'ready' && update.issues.length === 0
+        ? session.wfsEdit.sitmunFieldQueries?.() : undefined);
+      view.setInput('queryPoint', this.queryPoint(session));
+      view.setInput('querySavedFeatureId', session.currentFeature && !session.wfsEdit.sitmunIsNewFeature?.(session.currentFeature)
+        ? session.currentFeature.id : undefined);
       view.changeDetectorRef.detectChanges();
     });
   }
@@ -916,6 +921,16 @@ export class FeatureAttributeEditingService implements OnDestroy {
   private attributeAccess(session: EditingSession, schema = session.schema): WfsAttributeAccess {
     const access: WfsAttributeAccess = session.wfsEdit.sitmunAttributeAccess?.() ?? {editable: new Set<string>()};
     return schema && access.schema?.featureType === schema.featureType ? access : {editable: new Set<string>()};
+  }
+
+  private queryPoint(session: EditingSession): {crs: string; xy: [number, number]} | undefined {
+    const coordinates = session.currentFeature?.getCoords?.();
+    const crs = session.map.getCRS?.() ?? session.map.crs;
+    if (typeof crs === 'string' && Array.isArray(coordinates) && coordinates.length >= 2
+        && Number.isFinite(coordinates[0]) && Number.isFinite(coordinates[1])) {
+      return {crs, xy: [coordinates[0], coordinates[1]]};
+    }
+    return undefined;
   }
 
   private refreshForm(session: EditingSession): void {
@@ -1295,13 +1310,24 @@ export class FeatureAttributeEditingService implements OnDestroy {
     const changed = (event: any) => {
       session.changeRevision++;
       if (this.isMapTransitionPending(session.map)) return;
-      if (event.feature !== session.currentFeature || event.geometryChanged === true || event.historyAction || session.applying) return;
+      if (event.feature !== session.currentFeature || session.applying) return;
+      if (event.geometryChanged === true || event.historyAction) {
+        session.view?.setInput('queryPoint', this.queryPoint(session));
+        session.view?.changeDetectorRef.detectChanges();
+        return;
+      }
       // A dirty draft is deliberately left untouched. Three-way merge checks it on Apply.
       if (!session.dirty) this.refreshForm(session);
     };
     session.editControl.on?.('featuremodify.tc', changed);
     session.patches.add(() => session.editControl.off?.('featuremodify.tc', changed));
-    const externalChange = () => { session.changeRevision++; };
+    const externalChange = (event: any) => {
+      session.changeRevision++;
+      if (event?.feature === session.currentFeature && event?.geometryChanged === true && !this.isMapTransitionPending(session.map)) {
+        session.view?.setInput('queryPoint', this.queryPoint(session));
+        session.view?.changeDetectorRef.detectChanges();
+      }
+    };
     const changeEvents = 'featureadd.tc featuresadd.tc featureremove.tc featuresclear.tc featuremodify.tc layeradd.tc layerremove.tc';
     session.map.on?.(changeEvents, externalChange);
     session.patches.add(() => session.map.off?.(changeEvents, externalChange));

@@ -175,6 +175,10 @@ export interface AppParameters {
 export interface AppTasks {
   wfsAttributePolicy?: import('../../utils/wfs-attribute-policy').WfsAttributePolicy | null;
   wfsAttributeSchema?: import('../../utils/wfs-attribute-policy').VerifiedWfsAttributeSchema | null;
+  wfsFieldQueries?: import('../../utils/wfs-field-query-draft').WfsFieldQueries;
+  wfsReadUrl?: string;
+  wfsReadInputTypes?: Record<string, string>;
+  wfsActionUrl?: string;
   id: string;
   type?: string;
   scope?: string;

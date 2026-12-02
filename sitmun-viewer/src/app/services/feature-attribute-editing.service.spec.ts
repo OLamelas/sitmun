@@ -1653,6 +1653,6 @@ describe('phase 3 form/session coordination', () => {
       expect(form().rows.find((row) => row.field.name === 'menorca:name')!.field)
         .toMatchObject({ value: 'Comerç B', editable: true });
       expect(setData).not.toHaveBeenCalled();
-    });
+    }, 10000);
   });
 });

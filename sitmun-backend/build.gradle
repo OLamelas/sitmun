@@ -498,7 +498,10 @@ tasks.named('bootRun') {
 }
 
 springBoot {
-  buildInfo()
+  // A build timestamp would change processResources every run and force :sitmun-backend:test to rerun.
+  buildInfo {
+    excludes = ['time']
+  }
 }
 
 def platformVersion = version

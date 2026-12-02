@@ -204,13 +204,10 @@ public abstract class ProfileMapper {
 
   private static CartographyParameter chosenGeometry(Cartography cartography) {
     List<CartographyParameter> geometry = geometryParameters(cartography);
-    if (geometry.isEmpty()) {
-      return null;
-    }
     return geometry.stream()
         .filter(ProfileMapper::isChosenGeometry)
         .findFirst()
-        .orElse(geometry.get(geometry.size() - 1));
+        .orElse(geometry.isEmpty() ? null : geometry.get(0));
   }
 
   private static List<CartographyParameter> geometryParameters(Cartography cartography) {

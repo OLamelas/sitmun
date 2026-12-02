@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Layers**: Loading feature properties marks the first geometry field as the layer geometry when none is marked. A layer with several geometry fields and no mark shows the first one by order as checked, which is the one the map draws. It showed the last ([#138](https://github.com/sitmun/sitmun/issues/138)).
 - **Build**: The `docker-dev` build calls the backend on the address that serves the admin. It compiled `environment.ts`, whose `apiBaseURL` is `http://localhost:9000/backend`, so a development `front` image on another host port stayed on the waiting page. `docker-dev` now compiles `environment.docker-dev.ts`, which derives `backend` from `<base href>`. `ng serve` is unchanged. `jest/docker-dev-environment.spec.ts` checks it.
 - **Services**: Reading a service's capabilities no longer shows the `backend.operation.saved` message. This covers the service form's get-metadata button (`entity.service.button.getMetadata`), loading the service layers, and adding a service to a tree. The capabilities lookup is a `POST` that saves nothing, so it sends `SUPPRESS_SUCCESS_NOTIFICATION`. A failed lookup still shows its error ([#391](https://github.com/sitmun/sitmun/issues/391)).
 - **Users, roles, territories**: The two-step dialogs that add role assignments in the user, role, and territory forms list every candidate again and still reject a pair already assigned ([#386](https://github.com/sitmun/sitmun/issues/386)).

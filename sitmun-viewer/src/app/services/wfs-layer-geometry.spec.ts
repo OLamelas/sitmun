@@ -16,6 +16,7 @@ function feature(
   let geometryName = initialGeometryName;
   return {
     get: (name: string) => values[name],
+    getKeys: () => Object.keys(values),
     setGeometryName: (name: string) => {
       geometryName = name;
     },
@@ -38,21 +39,35 @@ describe('applyChosenGeometryName', () => {
     expect(drawn.geometryName()).toBe('centrelineGeometry');
   });
 
-  it('leaves the feature unchanged when the name is missing or is not a geometry', () => {
-    const missing = feature({ Geometría: geometry('Polygon') }, 'Geometría');
+  it('leaves the feature unchanged when the name is not a geometry', () => {
     const text = feature(
       { name: 'road', Geometría: geometry('Polygon') },
       'Geometría'
     );
 
-    applyChosenGeometryName([missing], '  ');
-    applyChosenGeometryName([missing], null);
     applyChosenGeometryName([text], 'name');
     applyChosenGeometryName([text], 'absent');
 
-    expect(missing.geometryName()).toBe('Geometría');
     expect(text.geometryName()).toBe('Geometría');
   });
+
+  it.each([null, undefined, '  '])(
+    'shows the first geometry property when no name is chosen (%p) (#138)',
+    (name) => {
+      const drawn = feature(
+        {
+          name: 'road',
+          geom_a: geometry('Point'),
+          centrelineGeometry: geometry('LineString')
+        },
+        'centrelineGeometry'
+      );
+
+      applyChosenGeometryName([drawn], name);
+
+      expect(drawn.geometryName()).toBe('geom_a');
+    }
+  );
 });
 
 describe('wfsLayerGeometryOptions', () => {
@@ -123,5 +138,27 @@ describe('attachChosenGeometry', () => {
 
     expect(chosen.geometryName()).toBe('centrelineGeometry');
     expect(other.geometryName()).toBe('Geometría');
+  });
+
+  it('selects the first geometry property on FEATURESADD when no name is chosen (#138)', () => {
+    const listeners: Array<(event: unknown) => void> = [];
+    const map = {
+      on: (_event: string, listener: (event: unknown) => void) => {
+        listeners.push(listener);
+      }
+    };
+    const drawn = feature(
+      {
+        geom_a: geometry('Point'),
+        centrelineGeometry: geometry('LineString')
+      },
+      'centrelineGeometry'
+    );
+    const layer = { id: 'layer-1' };
+
+    attachChosenGeometry(map, layer, undefined);
+    listeners[0]({ layer, features: [drawn] });
+
+    expect(drawn.geometryName()).toBe('geom_a');
   });
 });

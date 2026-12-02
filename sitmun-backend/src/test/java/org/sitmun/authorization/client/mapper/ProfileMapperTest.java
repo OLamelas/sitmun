@@ -333,13 +333,20 @@ class ProfileMapperTest {
                 "WFS", "POINT", geometryParameter("shape", "Geometry", true, "POINT")));
     assertThat(codeListType.getPreferredGeometryType()).isNull();
 
+    CartographyParameter last = geometryParameter("shape", "Curve", false, null);
+    last.setOrder(2);
     CartographyParameter first = geometryParameter("geom_a", "Point", false, null);
     first.setOrder(1);
-    CartographyParameter last = geometryParameter("shape", "Point", false, null);
-    last.setOrder(2);
-    CartographyDto unmarked = profileMapper.map(cartographyWithService("WFS", null, first, last));
-    assertThat(unmarked.getGeometryName()).isEqualTo("shape");
+    CartographyDto unmarked = profileMapper.map(cartographyWithService("WFS", null, last, first));
+    assertThat(unmarked.getGeometryName()).isEqualTo("geom_a");
+    assertThat(unmarked.getGeometryKind()).isEqualTo("Point");
     assertThat(unmarked.getPreferredGeometryType()).isNull();
+
+    CartographyDto onlyOne =
+        profileMapper.map(
+            cartographyWithService("WFS", null, geometryParameter("geom", "Curve", false, null)));
+    assertThat(onlyOne.getGeometryName()).isEqualTo("geom");
+    assertThat(onlyOne.getGeometryKind()).isEqualTo("Curve");
     assertThat(unmarked.getFeatureInfoFields())
         .filteredOn(field -> "shape".equals(field.getName()))
         .extracting("format")

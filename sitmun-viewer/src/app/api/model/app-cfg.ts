@@ -143,7 +143,7 @@ export interface AppLayer {
   featureInfoFields?: FeatureInfoField[];
   /**
    * DescribeFeatureType property SITNA should use as the layer geometry.
-   * Omitted when unset, so SITNA keeps the last geometry property.
+   * Omitted when unset; the viewer then draws the first geometry property.
    */
   geometryName?: string;
   /** Geometry kind of `geometryName`. Curve and surface kinds request GML 3.2. */

@@ -1,8 +1,9 @@
 import { test, expect } from '../fixtures';
 import { control, dismissBlockingOverlays, gotoCreateForm } from '../helpers/form';
+import { urls } from '../../ports.mjs';
 
 // Served by e2e/scripts/e2e-wms-stub.mjs. The backend fetches it; nothing is stubbed in the browser.
-const WFS_STUB_URL = 'http://127.0.0.1:18093/wfs';
+const WFS_STUB_URL = `${urls.wmsStub}/wfs`;
 
 async function selectServiceTypeWfs(page: import('@playwright/test').Page): Promise<void> {
   const typeSelect = control(page, 'type');

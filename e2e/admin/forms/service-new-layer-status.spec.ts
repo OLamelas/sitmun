@@ -1,9 +1,10 @@
 import { test, expect } from '../fixtures';
 import { control, dismissBlockingOverlays, gotoCreateForm, waitForFormReady } from '../helpers/form';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { urls } from '../../ports.mjs';
 
 // Served by e2e/scripts/e2e-wms-stub.mjs; the backend fetches the capabilities.
-const STUB = 'http://127.0.0.1:18093';
+const STUB = urls.wmsStub;
 
 async function selectServiceType(page: Page, type: 'WMS' | 'WFS'): Promise<void> {
   const typeSelect = control(page, 'type');
@@ -173,13 +174,11 @@ test.describe('New service fetched layers', () => {
     expect(writes.failures).toEqual([]);
   });
 
-  test('a new service: a removed, unregistered row is not deleted on save (#371)', async ({ page, createdResources }) => {
+  test('a new service: a removed, unregistered row is not deleted on save (#371, #430)', async ({ page, createdResources }) => {
     const { panel } = await newWmsServiceWithLayers(page);
     await rowAt(panel, 1).locator('.ag-checkbox-input').check();
     await deleteSelected(page, panel);
     await expect(rowAt(panel, 1).locator('.sitmun-status-dot')).toHaveAttribute('aria-label', 'Pending delete');
-    // Removing keeps the row selected; Registrar would register it too.
-    await rowAt(panel, 1).locator('.ag-checkbox-input').uncheck();
     const registered = await registerRow(page, panel, rowAt(panel, 0));
     const writes = trackLayerWrites(page, createdResources);
     await page.getByTestId('form-save').click();
@@ -188,6 +187,16 @@ test.describe('New service fetched layers', () => {
     expect(writes.created).toHaveLength(1);
     expect(writes.otherWrites, 'nothing to delete for a row that was never created').toEqual([]);
     expect(writes.failures).toEqual([]);
+  });
+
+  test('a new service: undoing an edit on an unregistered row keeps it unregistered (#431)', async ({ page }) => {
+    const { panel } = await newWmsServiceWithLayers(page);
+    const dot = rowAt(panel, 0).locator('.sitmun-status-dot');
+    await expect(dot).toHaveAttribute('aria-label', 'Unregistered layer');
+    await editAbstract(rowAt(panel, 0), 'e2e undone abstract');
+    await panel.locator('#undo').click();
+    await expect(rowAt(panel, 0).locator('[col-id="description"]')).not.toContainText('e2e undone abstract');
+    await expect(dot).toHaveAttribute('aria-label', 'Unregistered layer');
   });
 });
 
@@ -209,7 +218,7 @@ test.describe('Saved service layers', () => {
         queryableFeatureEnabled: false,
         useAllStyles: false,
         blocked: false,
-        service: `http://localhost:18080/api/services/${serviceId}`,
+        service: `http://localhost/api/services/${serviceId}`,
       },
     });
     expect(layer.ok(), await layer.text()).toBeTruthy();

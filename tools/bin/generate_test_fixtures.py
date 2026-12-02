@@ -15,7 +15,7 @@ TEST_DATA = ROOT / "sitmun-backend/src/test/resources/db/changelog/04_data"
 BASELINE = ROOT / "tools/seed-data/baseline"
 SCHEMA = (
     ROOT
-    / "sitmun-backend/src/main/resources/db/changelog/baseline/01-schema.postgresql.sql"
+    / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/01-schema.postgresql.sql"
 )
 OUT = ROOT / "sitmun-backend/src/test/resources/db/changelog-test"
 FLOOR = 10_000

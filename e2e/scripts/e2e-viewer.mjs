@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachChildLifecycle, fail, isWindows, spawnDetached } from './e2e-process.mjs';
+import { ports, urls } from '../ports.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const stackRoot = resolve(__dirname, '../..');
@@ -54,9 +55,9 @@ function envWithViewerNode(env = process.env) {
 }
 
 const childEnv = envWithViewerNode(process.env);
-console.error('[e2e-viewer] Starting viewer on port 4400...');
+console.error(`[e2e-viewer] Starting viewer on ${urls.viewer}...`);
 
-const child = spawnDetached(pnpmCmd, ['run', 'start:e2e', '--', '--port', '4400'], {
+const child = spawnDetached(pnpmCmd, ['run', 'start:e2e', '--', '--port', String(ports.viewer)], {
   cwd: viewerRoot,
   env: childEnv,
 });

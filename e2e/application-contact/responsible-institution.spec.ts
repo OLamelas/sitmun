@@ -5,8 +5,9 @@ import {
   uniqueValue,
   waitForFormReady,
 } from '../admin/helpers/form';
+import { urls } from '../ports.mjs';
 
-const VIEWER_URL = 'http://localhost:4400';
+const VIEWER_URL = urls.viewer;
 const APPLICATION_ID = 10002;
 const APPLICATION_TITLE = 'SITMUN - Municipal';
 

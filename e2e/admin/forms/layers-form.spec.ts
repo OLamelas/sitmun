@@ -182,8 +182,8 @@ test.describe('Layers form', () => {
           'Content-Type': 'application/json',
         },
         data: {
-          cartography: `http://localhost:18080/api/cartographies/${id}`,
-          territory: `http://localhost:18080/api/territories/${territory.id}`,
+          cartography: `http://localhost/api/cartographies/${id}`,
+          territory: `http://localhost/api/territories/${territory.id}`,
         },
       });
       expect(

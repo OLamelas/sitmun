@@ -23,6 +23,7 @@ import {
   saveShot,
 } from '../helpers/user-positions';
 import { waitForFormReady, uniqueValue } from '../helpers/form';
+import { urls } from '../../ports.mjs';
 
 test.describe('User Positions tab', () => {
   test('shows Valid from immediately before Valid until', async ({ page, request, createdResources }) => {
@@ -226,7 +227,7 @@ test.describe('User Positions tab', () => {
     const beforeBody = (await before.json()) as { createdDate?: string };
     expect(beforeBody.createdDate).toBeTruthy();
 
-    const viewer = await playwright.request.newContext({ baseURL: 'http://localhost:4300' });
+    const viewer = await playwright.request.newContext({ baseURL: urls.admin });
     try {
       const login = await viewer.post('/backend/api/authenticate', { data: { username, password } });
       expect(login.ok(), `viewer login failed: ${login.status()} ${await login.text()}`).toBeTruthy();

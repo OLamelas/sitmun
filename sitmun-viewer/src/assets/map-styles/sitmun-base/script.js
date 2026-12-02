@@ -60,6 +60,22 @@ document.querySelectorAll('.tc-map').forEach(function (elm) {
       map.defaultInfoContainer = SITNA.Consts.infoContainer.RESULTS_PANEL;
     }
 
+    // Right-panel tab handlers attach in map.ready. Record earlier clicks and replay them there (#450).
+    const rightPanelTabs = /* --- LEGACY --- */ `.${TC.Consts.classes.RIGHT_PANEL} > h1, .right-panel > h1`;
+    let earlyTabClicks = new Set();
+    const recordEarlyTabClick = function (e) {
+      const tab = e.target instanceof Element && e.target.closest(rightPanelTabs);
+      if (!tab) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      if (!earlyTabClicks.delete(tab)) {
+        earlyTabClicks.add(tab);
+      }
+    };
+    map.div.addEventListener(SITNA.Consts.event.CLICK, recordEarlyTabClick, true);
+
     map.ready(function () {
       // Colapsamos los controles de tipo web component, porque no los podemos colapsar por markup
       map.controls.forEach((c) => {
@@ -239,6 +255,10 @@ document.querySelectorAll('.tc-map').forEach(function (elm) {
         );
       };
 
+      const isOverviewCollapsed = function () {
+        return !ovPanel || ovPanel.classList.contains(rcollapsedClass);
+      };
+
       const isOverviewPanel = function (panel) {
         return (
           panel === ovPanel ||
@@ -332,7 +352,9 @@ document.querySelectorAll('.tc-map').forEach(function (elm) {
         ovPanel.classList.add(rcollapsedClass);
       }
       runWithOverviewWrap(function () {
-        ovmap.disable();
+        if (isOverviewCollapsed()) {
+          ovmap.disable();
+        }
       });
 
       if (rightPanel) {
@@ -343,9 +365,7 @@ document.querySelectorAll('.tc-map').forEach(function (elm) {
       }
 
       map.div
-        .querySelectorAll(
-          /* --- LEGACY --- */ `.${TC.Consts.classes.RIGHT_PANEL} > h1, .right-panel > h1`
-        )
+        .querySelectorAll(rightPanelTabs)
         .forEach(function (elm) {
           if (elm.__sitmunPanelToggle) {
             return;
@@ -364,6 +384,13 @@ document.querySelectorAll('.tc-map').forEach(function (elm) {
             }
           });
         });
+
+      map.div.removeEventListener(SITNA.Consts.event.CLICK, recordEarlyTabClick, true);
+      const pendingTabClicks = earlyTabClicks;
+      earlyTabClicks = null;
+      pendingTabClicks.forEach(function (tab) {
+        tab.click();
+      });
 
       map.div
         .querySelectorAll(`.${TC.Consts.classes.LEFT_PANEL} > h1`)
@@ -567,7 +594,9 @@ document.querySelectorAll('.tc-map').forEach(function (elm) {
         if (ovmapLoaded) {
           ovmapLoaded.loaded(function () {
             // Start disabled (drawer collapsed); enable only when user opens it.
-            ovmapLoaded.disable();
+            if (isOverviewCollapsed()) {
+              ovmapLoaded.disable();
+            }
           });
         }
         if (rightPanel) {
@@ -676,27 +705,28 @@ document.querySelectorAll('.tc-map').forEach(function (elm) {
         `.${TC.Consts.classes.LEFT_PANEL}`
       );
       if (leftPanel) {
-        // Check for legend control - hide legend-tab if not present
-        const legendControl = leftPanel.querySelector('.tc-ctl-legend');
-        const legendTab = leftPanel.querySelector('#legend-tab');
-        if (!legendControl && legendTab) {
-          legendTab.classList.add('tc-hidden');
-        }
+        // Decide from registered controls, not rendered markup: MAPREADY can fire
+        // before a control's templates render into its slot.
+        map.ready(function () {
+          const legendTab = leftPanel.querySelector('#legend-tab');
+          const hasLegendControl = map
+            .getControlsByClass('TC.control.Legend')
+            .some((ctl) => ctl.div && leftPanel.contains(ctl.div));
+          if (!hasLegendControl && legendTab) {
+            legendTab.classList.add('tc-hidden');
+          }
 
-        // Check for tool controls - hide tools-tab if none are present
-        // Query for all elements marked with data-tools-tab attribute and check if SITNA has rendered controls into them
-        const toolControlDivs = leftPanel.querySelectorAll('[data-tools-tab]');
-        const toolsTab = leftPanel.querySelector('#tools-tab');
-        const hasAnyToolControl = Array.from(toolControlDivs).some((div) => {
-          // Check if SITNA has rendered a control into this div (div itself has tc-ctl class or has children with tc-ctl classes)
-          return (
-            div.classList.contains('tc-ctl') ||
-            div.querySelector('.tc-ctl') !== null
+          const toolsTab = leftPanel.querySelector('#tools-tab');
+          const hasAnyToolControl = map.controls.some(
+            (ctl) =>
+              ctl.div &&
+              leftPanel.contains(ctl.div) &&
+              ctl.div.closest('[data-tools-tab]') !== null
           );
+          if (!hasAnyToolControl && toolsTab) {
+            toolsTab.classList.add('tc-hidden');
+          }
         });
-        if (!hasAnyToolControl && toolsTab) {
-          toolsTab.classList.add('tc-hidden');
-        }
 
         // Add h2 click handling for expand/collapse of controls in tools tab
         leftPanel.addEventListener(SITNA.Consts.event.CLICK, function (e) {

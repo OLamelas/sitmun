@@ -19,12 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fill_vacant
 
 ROOT = Path(__file__).resolve().parents[2]
-LEGACY = ROOT / "sitmun-backend/src/main/resources/db/changelog/upgrade/1.2.9-to-1.3.0"
+LEGACY = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/from-1.2.9"
 FIXTURES = ROOT / "sitmun-backend/src/test/resources/db/databasechangelog/1.2.9"
 SEED = ROOT / "tools/seed-data/baseline"
 COUNTERS = (
     ROOT
-    / "sitmun-backend/src/main/resources/db/changelog/baseline/05-sequence-counters.postgresql.sql"
+    / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline/05-sequence-counters.postgresql.sql"
 )
 
 COUNTER_ROW = re.compile(
@@ -471,8 +471,8 @@ def sequences(oracle: bool) -> str:
     return sequence_preamble() + ";\n".join(lines) + ";\n"
 
 
-CATCH_UP = LEGACY.parent / "1.2.8-to-1.2.9"
-RELEASE_131 = LEGACY.parents[1] / "releases/1.3.1"
+CATCH_UP = LEGACY.parents[1] / "1.2.9"
+RELEASE_131 = LEGACY.parents[1] / "1.3.1.yaml"
 PG_WIDEN = (
     ("stm_fil_gi", "fgi_valuetype", 50),
     ("stm_geoinfo", "geo_type", 50),
@@ -492,13 +492,10 @@ ORA_WIDEN = (
     *PG_WIDEN,
     ("stm_par_gi", "pgi_type", 250),
 )
-LOG_FOREIGN_KEYS = (
-    ("stm_log_fk_appid", "log_appid", "stm_app", "app_id"),
-    ("stm_log_fk_giid", "log_giid", "stm_geoinfo", "geo_id"),
-    ("stm_log_fk_taskid", "log_taskid", "stm_task", "tas_id"),
-    ("stm_log_fk_terid", "log_terid", "stm_territory", "ter_id"),
-    ("stm_log_fk_userid", "log_userid", "stm_user", "use_id"),
-)
+# 1.3.0 shipped step 21 with five STM_LOG foreign keys and a refusal of log rows that point at a
+# deleted item. 1.3.1 took both out: a usage log keeps the id of what it logged. A database that
+# ran the 1.3.0 step keeps its row under the released checksum, and 1.3.1 drops its keys.
+STEP_21_RELEASED = {"postgresql": "9:372c7294b1351a4b7eb059064432aab4", "oracle": "9:23397babc091a15226744fbc6762ab73"}
 
 
 DELIMITER = "@sitmun-end"
@@ -510,7 +507,7 @@ def statement(sql: str) -> str:
     return sql + "\n" + DELIMITER
 
 
-def changeset(step: str, dialect: str, guards: list[str], statements: list[str]) -> str:
+def changeset(step: str, dialect: str, guards: list[str], statements: list[str], valid: str | None = None) -> str:
     dbms = "oracle" if dialect == "oracle" else "postgresql"
     schema = "changelog/01_schema.oracle.sql" if dialect == "oracle" else "changelog/01_schema.postgresql.sql"
     header = (
@@ -520,6 +517,7 @@ def changeset(step: str, dialect: str, guards: list[str], statements: list[str])
     )
     lines = [
         header,
+        *([f"--validCheckSum: {valid}"] if valid else []),
         "--preconditions onFail:MARK_RAN",
         "--precondition-sql-check expectedResult:1 "
         f"SELECT COUNT(*) FROM databasechangelog WHERE id = '1' AND filename = '{schema}'",
@@ -536,10 +534,10 @@ def changelog_absent(changeset_id: str, filename: str) -> str:
     )
 
 
-def widen_and_log_keys(oracle: bool) -> str:
+def widen(oracle: bool) -> str:
     widens = ORA_WIDEN if oracle else PG_WIDEN
     if oracle:
-        lines = ["DECLARE", "  width NUMBER;", "  orphans NUMBER;", "  already NUMBER;", "BEGIN"]
+        lines = ["DECLARE", "  width NUMBER;", "BEGIN"]
         for table, column, size in widens:
             lines.append(
                 "  SELECT char_length INTO width FROM user_tab_columns "
@@ -551,27 +549,9 @@ def widen_and_log_keys(oracle: bool) -> str:
                 f"'ALTER TABLE {table} MODIFY {column} VARCHAR2({size} CHAR)';"
             )
             lines.append("  END IF;")
-        for name, column, parent, parent_column in LOG_FOREIGN_KEYS:
-            lines.append(
-                f"  SELECT COUNT(*) INTO orphans FROM stm_log child WHERE child.{column} IS NOT NULL "
-                f"AND NOT EXISTS (SELECT 1 FROM {parent} parent WHERE parent.{parent_column} = child.{column});"
-            )
-            lines.append("  IF orphans > 0 THEN")
-            lines.append("    RAISE_APPLICATION_ERROR(-20004, 'STM_LOG orphan count ' || orphans);")
-            lines.append("  END IF;")
-            lines.append(
-                f"  SELECT COUNT(*) INTO already FROM user_constraints WHERE constraint_name = '{name.upper()}';"
-            )
-            lines.append("  IF already = 0 THEN")
-            lines.append(
-                "    EXECUTE IMMEDIATE "
-                f"'ALTER TABLE stm_log ADD CONSTRAINT {name} FOREIGN KEY ({column}) "
-                f"REFERENCES {parent} ({parent_column})';"
-            )
-            lines.append("  END IF;")
         lines.append("END;")
         return "\n".join(lines)
-    lines = ["DO $$", "DECLARE", "  width integer;", "  orphans integer;", "BEGIN"]
+    lines = ["DO $$", "DECLARE", "  width integer;", "BEGIN"]
     for table, column, size in widens:
         lines.append(
             "  SELECT character_maximum_length INTO width FROM information_schema.columns "
@@ -579,23 +559,6 @@ def widen_and_log_keys(oracle: bool) -> str:
         )
         lines.append(f"  IF width IS NOT NULL AND width < {size} THEN")
         lines.append(f"    ALTER TABLE {table} ALTER COLUMN {column} TYPE varchar({size});")
-        lines.append("  END IF;")
-    for name, column, parent, parent_column in LOG_FOREIGN_KEYS:
-        lines.append(
-            f"  SELECT COUNT(*) INTO orphans FROM stm_log child WHERE child.{column} IS NOT NULL "
-            f"AND NOT EXISTS (SELECT 1 FROM {parent} parent WHERE parent.{parent_column} = child.{column});"
-        )
-        lines.append("  IF orphans > 0 THEN")
-        lines.append("    RAISE EXCEPTION 'STM_LOG orphan count %', orphans;")
-        lines.append("  END IF;")
-        lines.append(
-            "  IF NOT EXISTS (SELECT 1 FROM information_schema.table_constraints "
-            f"WHERE table_schema = 'public' AND constraint_name = '{name}') THEN"
-        )
-        lines.append(
-            f"    ALTER TABLE stm_log ADD CONSTRAINT {name} FOREIGN KEY ({column}) "
-            f"REFERENCES {parent} ({parent_column});"
-        )
         lines.append("  END IF;")
     lines.append("END $$;")
     return "\n".join(lines)
@@ -774,7 +737,8 @@ def catch_up(dialect: str) -> str:
                     "changelog/21_align_schema_with_development.yaml",
                 )
             ],
-            [widen_and_log_keys(oracle)],
+            [widen(oracle)],
+            valid=STEP_21_RELEASED["oracle" if oracle else "postgresql"],
         ),
         changeset(
             "22",
@@ -839,19 +803,56 @@ def catch_up(dialect: str) -> str:
     return "\n\n".join(blocks) + "\n"
 
 
+def restore_changeset(dialect: str, sql: str) -> str:
+    body = "".join(f"              {line}\n" if line else "\n" for line in sql.rstrip("\n").split("\n"))
+    return f"""  - changeSet:
+      id: 1.3.1-403-restore-changelog-filenames-{dialect}
+      author: sitmun
+      dbms: {dialect}
+      logicalFilePath: master.xml
+      runOrder: first
+      validCheckSum: ANY
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = 'upgrade-version-check-{dialect}' AND author = 'sitmun'
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+{body}"""
+
+
+def release_131(
+    postgres_rows: list[tuple[str, str, str]], oracle_rows: list[tuple[str, str, str]], current: str
+) -> str:
+    """releases/1.3.1.yaml with the restore changesets first and every other changeset of `current` kept."""
+    others = [
+        item
+        for item in re.split(r"^(?=  - changeSet:)", current, flags=re.M)[1:]
+        if "\n      id: 1.3.1-403-restore-changelog-filenames-" not in item
+    ]
+    return (
+        "databaseChangeLog:\n"
+        + restore_changeset("postgresql", restore_filenames(postgres_rows, version_check_postgres(postgres_rows)))
+        + restore_changeset(
+            "oracle", restore_filenames(oracle_rows, version_check_oracle(oracle_rows), ORACLE_REPLACEMENTS)
+        )
+        + "".join(others)
+    )
+
+
 def main() -> None:
-    version_check = LEGACY.parent
+    version_check = CATCH_UP
     version_check.mkdir(parents=True, exist_ok=True)
     LEGACY.mkdir(parents=True, exist_ok=True)
     CATCH_UP.mkdir(parents=True, exist_ok=True)
     postgres_rows = load_fixture("postgres-16.csv")
     oracle_rows = load_fixture("oracle-23.csv")
-    (RELEASE_131 / "00-restore-changelog-filenames.postgresql.sql").write_text(
-        restore_filenames(postgres_rows, version_check_postgres(postgres_rows))
-    )
-    (RELEASE_131 / "00-restore-changelog-filenames.oracle.sql").write_text(
-        restore_filenames(oracle_rows, version_check_oracle(oracle_rows), ORACLE_REPLACEMENTS)
-    )
+    current = RELEASE_131.read_text() if RELEASE_131.is_file() else ""
+    RELEASE_131.write_text(release_131(postgres_rows, oracle_rows, current))
     (version_check / "00-version-check.postgresql.sql").write_text(version_check_postgres(postgres_rows))
     (version_check / "00-version-check.oracle.sql").write_text(version_check_oracle(oracle_rows))
     (CATCH_UP / "01-catch-up.postgresql.sql").write_text(catch_up("postgresql"))

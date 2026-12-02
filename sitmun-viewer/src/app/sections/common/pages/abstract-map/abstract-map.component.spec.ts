@@ -1,5 +1,13 @@
 import { Location } from '@angular/common';
-import { Directive, ElementRef, Injector, Renderer2 } from '@angular/core';
+import {
+  createEnvironmentInjector,
+  Directive,
+  ElementRef,
+  EnvironmentInjector,
+  Injector,
+  Provider,
+  Renderer2
+} from '@angular/core';
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -12,6 +20,7 @@ import { LayerCatalogControlHandler } from 'src/app/controls/handlers/layer-cata
 import { AppConfigService } from 'src/app/services/app-config.service';
 import { ConfigLookupService } from 'src/app/services/config-lookup.service';
 import { ControlRegistryService } from 'src/app/services/control-registry.service';
+import { LanguageService } from 'src/app/services/language.service';
 import { MapConfigurationService } from 'src/app/services/map-configuration.service';
 import { MapFeaturePanelService } from 'src/app/services/map-feature-panel.service';
 import { FeatureAttributeEditingService } from 'src/app/services/feature-attribute-editing.service';
@@ -19,6 +28,7 @@ import { MapInterfaceService } from 'src/app/services/map-interface.service';
 import { MapServiceWorkerService } from 'src/app/services/map-service-worker.service';
 import { MoreInfoAdvancedService } from 'src/app/services/more-info-advanced.service';
 import { SitnaApiService } from 'src/app/services/sitna-api.service';
+import { SitnaBaseLayerGuard } from 'src/app/services/sitna-base-layer-guard.service';
 
 import { AbstractMapComponent } from './abstract-map.component';
 
@@ -79,6 +89,10 @@ describe('AbstractMapComponent lifecycle', () => {
   let layerCatalogHandler: {
     applyDefaultWorkingLayers: jest.Mock;
   };
+  let locationPath: string;
+  let routeParams: Record<string, string>;
+  let translate: { getCurrentLang: jest.Mock; use: jest.Mock; onLangChange: unknown };
+  let commonService: { fetchMapConfiguration: jest.Mock; updateMessage: jest.Mock };
   let controlRegistry: {
     processControls: jest.Mock;
     cleanupAll: jest.Mock;
@@ -114,6 +128,17 @@ describe('AbstractMapComponent lifecycle', () => {
     loadedCallbacks.length = 0;
     loadedCallback = null;
     sitnaMapInstances = [];
+    locationPath = '/map';
+    routeParams = { applicationId: '1', territoryId: '2' };
+    translate = {
+      getCurrentLang: jest.fn(() => 'es'),
+      use: jest.fn(() => of({})),
+      onLangChange: of({ lang: 'es' })
+    };
+    commonService = {
+      fetchMapConfiguration: jest.fn().mockReturnValue(of(appCfg)),
+      updateMessage: jest.fn()
+    };
 
     layerCatalogHandler = {
       applyDefaultWorkingLayers: jest.fn().mockResolvedValue(undefined)
@@ -135,6 +160,7 @@ describe('AbstractMapComponent lifecycle', () => {
         } },
         { provide: MapFeaturePanelService, useValue: { destroyMap: jest.fn() } },
         { provide: LayerCatalogControlHandler, useValue: layerCatalogHandler },
+        { provide: SitnaBaseLayerGuard, useValue: { ensurePatched: jest.fn() } },
         {
           provide: MoreInfoAdvancedService,
           useValue: { setMapContext: jest.fn() }
@@ -151,29 +177,28 @@ describe('AbstractMapComponent lifecycle', () => {
             })
           }
         },
+        { provide: TranslateService, useValue: translate },
         {
-          provide: TranslateService,
+          provide: LanguageService,
           useValue: {
-            getCurrentLang: () => 'es',
-            onLangChange: of({ lang: 'es' })
+            getAvailableLanguages: () => [
+              { shortname: 'es', name: 'Castellano' },
+              { shortname: 'ca', name: 'Català' }
+            ]
           }
         },
-        { provide: Location, useValue: { path: () => '/map' } },
+        { provide: Location, useValue: { path: () => locationPath } },
         {
           provide: ActivatedRoute,
           useValue: {
-            params: of({ applicationId: '1', territoryId: '2' }),
+            get params() {
+              return of(routeParams);
+            },
             snapshot: { queryParamMap: { get: () => null } }
           }
         },
         { provide: Router, useValue: {} },
-        {
-          provide: CommonService,
-          useValue: {
-            fetchMapConfiguration: jest.fn().mockReturnValue(of(appCfg)),
-            updateMessage: jest.fn()
-          }
-        },
+        { provide: CommonService, useValue: commonService },
         { provide: MatDialog, useValue: { open: jest.fn() } },
         { provide: Injector, useValue: {} },
         {
@@ -404,5 +429,38 @@ describe('AbstractMapComponent lifecycle', () => {
     expect(controlRegistry.clearMapArtifacts).toHaveBeenCalledWith(oldMap);
     expect(layerCatalogHandler.applyDefaultWorkingLayers).toHaveBeenCalledTimes(1);
     expect(sitnaMapInstances).toHaveLength(1);
+  });
+
+  describe('embedded map', () => {
+    const openEmbedded = (lang: string): TestMapComponent => {
+      locationPath = `/embedded-map/1/2/${lang}`;
+      routeParams = { applicationId: '1', territoryId: '2', lang };
+      const injector = createEnvironmentInjector(
+        [TestMapComponent as unknown as Provider],
+        TestBed.inject(EnvironmentInjector)
+      );
+      const embedded = injector.get(TestMapComponent);
+      jest.useFakeTimers();
+      embedded.ngOnInit();
+      jest.advanceTimersByTime(300);
+      jest.useRealTimers();
+      return embedded;
+    };
+
+    it('shows and requests the language in the address', () => {
+      const embedded = openEmbedded('ca');
+
+      expect(translate.use).toHaveBeenCalledWith('ca');
+      expect(commonService.fetchMapConfiguration).toHaveBeenCalledWith(1, 2, 'ca');
+      embedded.exposeDestroy();
+    });
+
+    it('keeps the current language for a language that is not configured', () => {
+      const embedded = openEmbedded('xx');
+
+      expect(translate.use).not.toHaveBeenCalled();
+      expect(commonService.fetchMapConfiguration).toHaveBeenCalledWith(1, 2, undefined);
+      embedded.exposeDestroy();
+    });
   });
 });

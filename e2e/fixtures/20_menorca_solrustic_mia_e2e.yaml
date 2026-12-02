@@ -170,7 +170,8 @@ databaseChangeLog:
             columns:
               - column: { name: SER_ID, valueNumeric: 9030 }
               - column: { name: SER_NAME, value: "E2E direct WMS tu007rts_ccavalls" }
-              - column: { name: SER_URL, value: "http://127.0.0.1:18093/wms" }
+              # Defined by the wrapper changelog that e2e/scripts/e2e-h2-changelog.mjs writes.
+              - column: { name: SER_URL, value: "${e2eWmsStubUrl}" }
               - column: { name: SER_PROTOCOL, value: WMS }
               - column: { name: SER_BLOCKED, valueBoolean: false }
               - column: { name: SER_PROXIED, valueBoolean: false }

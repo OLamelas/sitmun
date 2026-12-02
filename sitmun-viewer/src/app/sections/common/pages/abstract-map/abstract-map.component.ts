@@ -32,6 +32,7 @@ import { ShareControlHandler } from 'src/app/controls/handlers/share-control.han
 import { AppConfigService } from 'src/app/services/app-config.service';
 import { ConfigLookupService } from 'src/app/services/config-lookup.service';
 import { ControlRegistryService } from 'src/app/services/control-registry.service';
+import { LanguageService } from 'src/app/services/language.service';
 import { MapConfigurationService } from 'src/app/services/map-configuration.service';
 import { MapFeaturePanelService } from 'src/app/services/map-feature-panel.service';
 import { FeatureAttributeEditingService } from 'src/app/services/feature-attribute-editing.service';
@@ -39,6 +40,7 @@ import { MapInterfaceService } from 'src/app/services/map-interface.service';
 import { MapServiceWorkerService } from 'src/app/services/map-service-worker.service';
 import { MoreInfoAdvancedService } from 'src/app/services/more-info-advanced.service';
 import { SitnaApiService } from 'src/app/services/sitna-api.service';
+import { SitnaBaseLayerGuard } from 'src/app/services/sitna-base-layer-guard.service';
 import { ToolsPanelSplitterService } from 'src/app/services/tools-panel-splitter.service';
 
 import { mapConfigurationErrorKey } from './map-configuration-error';
@@ -68,9 +70,12 @@ export abstract class AbstractMapComponent implements OnInit, OnDestroy {
   private readonly layerCatalogHandler = inject(LayerCatalogControlHandler);
   private readonly shareControlHandler = inject(ShareControlHandler);
   private readonly toolsPanelSplitter = inject(ToolsPanelSplitterService);
+  private readonly baseLayerGuard = inject(SitnaBaseLayerGuard);
   private readonly moreInfoAdvancedService = inject(MoreInfoAdvancedService);
   private readonly mapFeaturePanels = inject(MapFeaturePanelService);
   private readonly attributeEditing = inject(FeatureAttributeEditingService);
+  private readonly languageService = inject(LanguageService);
+  private embeddedLang: string | undefined;
   applicationId!: number;
   territoryId!: number;
   locale: string | undefined;
@@ -122,6 +127,7 @@ export abstract class AbstractMapComponent implements OnInit, OnDestroy {
           );
           if (this.isInEmbedded) {
             this.locale = this.parseLang(params['lang']);
+            this.useEmbeddedLanguage(params['lang']);
           }
           this.clearMap();
         }),
@@ -130,7 +136,8 @@ export abstract class AbstractMapComponent implements OnInit, OnDestroy {
           return this.commonService
             .fetchMapConfiguration(
               Number(params['applicationId']),
-              Number(params['territoryId'])
+              Number(params['territoryId']),
+              this.embeddedLang
             )
             .pipe(
               tap((appCfg) => {
@@ -456,6 +463,20 @@ export abstract class AbstractMapComponent implements OnInit, OnDestroy {
     this.removeEmptyDivs();
   }
 
+  /**
+   * The embedded map shows the address language without saving it: a page that
+   * frames the map must not change the language the viewer remembers.
+   */
+  private useEmbeddedLanguage(lang: string): void {
+    const known = this.languageService
+      .getAvailableLanguages()
+      .some((language) => language.shortname === lang);
+    this.embeddedLang = known ? lang : undefined;
+    if (known && lang !== this.translate.getCurrentLang()) {
+      this.translate.use(lang);
+    }
+  }
+
   parseLang(lang: string): string {
     return this.appConfigService.getLocaleForLanguage(lang);
   }
@@ -497,6 +518,7 @@ export abstract class AbstractMapComponent implements OnInit, OnDestroy {
     const thisLoadId = ++this.loadId;
     try {
       this.loadingState = 'creating-map';
+      this.baseLayerGuard.ensurePatched();
       this.map = new SitnaMap(MAP_CONTAINER_ID, cfg);
     } catch (error) {
       this.loadingState = 'error';

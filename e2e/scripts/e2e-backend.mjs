@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeH2Changelog } from './e2e-h2-changelog.mjs';
 import { attachChildLifecycle, fail, isWindows, spawnDetached } from './e2e-process.mjs';
+import { ports, urls } from '../ports.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const stackRoot = resolve(__dirname, '../..');
@@ -67,10 +68,10 @@ const datasourceArgs = externalUrl
 
 const springArgs = [
   '--spring.profiles.active=dev',
-  '--server.port=18080',
+  `--server.port=${ports.backend}`,
   ...datasourceArgs,
   '--server.forward-headers-strategy=framework',
-  '--sitmun.proxy-middleware.url=http://localhost:4400/middleware',
+  `--sitmun.proxy-middleware.url=${urls.viewer}/middleware`,
 ].join(' ');
 
 const child = spawnDetached(gradlew, [':sitmun-backend:bootRun', '--no-daemon', `--args=${springArgs}`], {

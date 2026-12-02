@@ -843,7 +843,7 @@ describe('MoreInfoAdvancedControlHandler GFI targeting', () => {
     expect(miaService.renderMiaTasks).toHaveBeenCalledWith(
       miaTasks,
       { id: 'mia' },
-      { featureBbox: null, applicationId: 7, territoryId: 11 }
+      { featureBbox: null, applicationId: 7, territoryId: 11, clickCoordinates: [1, 1] }
     );
     const overlay = document.querySelector('.sitmun-map-feature-panel');
     expect(overlay?.parentElement).toBe(map);
@@ -878,7 +878,7 @@ describe('MoreInfoAdvancedControlHandler GFI targeting', () => {
     expect(miaService.renderMiaTasks).toHaveBeenCalledWith(
       miaTasks,
       { id: 'only-mia' },
-      { featureBbox: null, applicationId: 7, territoryId: 11 }
+      { featureBbox: null, applicationId: 7, territoryId: 11, clickCoordinates: [2, 2] }
     );
   });
 

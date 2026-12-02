@@ -9,7 +9,9 @@ import org.sitmun.proxy.middleware.protocols.wms.WmsPayloadDto;
 
 public class AuthorizationProxyFixtures {
 
-  public static WmsPayloadDto wmsService(boolean basicAuthentication) {
+  public static final String PRIVATE_SERVICE = "http://upstream.example/wms";
+
+  public static WmsPayloadDto wmsService(String uri, boolean basicAuthentication) {
     return WmsPayloadDto.builder()
         .method("GET")
         .parameters(getWmsParameters())
@@ -22,7 +24,7 @@ public class AuthorizationProxyFixtures {
                     .password("passwordServ")
                     .build()
                 : null)
-        .uri("https://sitmun.diba.cat/arcgis/services/PUBLIC/DTE50/MapServer/WmsServer")
+        .uri(uri)
         .build();
   }
 
@@ -30,26 +32,24 @@ public class AuthorizationProxyFixtures {
     return WmsPayloadDto.builder()
         .method("GET")
         .parameters(getWmsParameters())
-        .uri("http://154.58.18.33/arcgis/services/PUBLIC/DTE50/MapServer/WmsServer")
+        .uri("http://203.0.113.10/arcgis/services/PUBLIC/DTE50/MapServer/WmsServer")
         .build();
   }
 
-  public static WmsPayloadDto wmsServiceWithURIWithParameters() {
+  public static WmsPayloadDto wmsServiceWithURIWithParameters(String uri) {
     return WmsPayloadDto.builder()
         .method("GET")
         .parameters(getWmsParameters())
-        .uri(
-            "https://sitmun.diba.cat/arcgis/services/PUBLIC/DTE50/MapServer/WmsServer?SERVICE=WMS&")
+        .uri(uri + "?SERVICE=WMS&")
         .build();
   }
 
-  public static WmsPayloadDto wfsService(boolean filtered) {
+  public static WmsPayloadDto wfsService(String uri, boolean filtered) {
     WmsPayloadDto payload = new WmsPayloadDto();
     payload.setMethod("GET");
     payload.setParameters(getWfsParameters(filtered));
     payload.setSecurity(null);
-    payload.setUri(
-        "https://www.juntadeandalucia.es/institutodeestadisticaycartografia/geoserver-ieca/grid/wfs");
+    payload.setUri(uri);
     payload.setVary(null);
     return payload;
   }

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { createServer, request as httpRequest } from 'node:http';
+import { urls } from '../ports.mjs';
 
-const HOST = '127.0.0.1';
-const PORT = 18081;
+const { hostname: HOST, port: PORT } = new URL(urls.gateway);
 
 const ROUTES = [
-  { prefix: '/backend', target: 'http://127.0.0.1:18080' },
-  { prefix: '/middleware', target: 'http://127.0.0.1:18082' },
+  { prefix: '/backend', target: urls.backendIpv4 },
+  { prefix: '/middleware', target: urls.proxyIpv4 },
 ];
 
 function fail(message) {
@@ -15,11 +15,17 @@ function fail(message) {
 }
 
 function proxy(req, res, targetBase, stripPrefix) {
-  const incoming = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
+  const incoming = new URL(req.url ?? '/', urls.gateway);
   const upstreamPath = incoming.pathname.startsWith(stripPrefix)
     ? incoming.pathname.slice(stripPrefix.length) || '/'
     : incoming.pathname;
   const target = new URL(upstreamPath + incoming.search, targetBase);
+  // A path such as `//other-host/x` parses as protocol-relative and would leave the route.
+  if (target.origin !== new URL(targetBase).origin) {
+    res.writeHead(400, { 'Content-Type': 'text/plain' });
+    res.end('bad path');
+    return;
+  }
 
   const headers = { ...req.headers, host: target.host };
   delete headers['content-length'];
@@ -51,7 +57,7 @@ function proxy(req, res, targetBase, stripPrefix) {
 }
 
 const server = createServer((req, res) => {
-  const url = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
+  const url = new URL(req.url ?? '/', urls.gateway);
 
   if (req.method === 'GET' && url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -78,7 +84,7 @@ const server = createServer((req, res) => {
 server.on('error', (error) => fail(`Failed to bind ${HOST}:${PORT}: ${error.message}`));
 
 server.listen(PORT, HOST, () => {
-  console.error(`[e2e-mobile-gateway] listening on http://${HOST}:${PORT}`);
+  console.error(`[e2e-mobile-gateway] listening on ${urls.gateway}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {

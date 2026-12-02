@@ -7,6 +7,8 @@ import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import lombok.*;
+import org.hibernate.annotations.NotFound;
+import org.hibernate.annotations.NotFoundAction;
 import org.sitmun.domain.PersistenceConstants;
 import org.sitmun.domain.StoredFlagListener;
 import org.sitmun.domain.application.Application;
@@ -17,7 +19,11 @@ import org.sitmun.domain.user.User;
 import org.sitmun.infrastructure.persistence.type.list.StringListAttributeConverter;
 import org.sitmun.infrastructure.persistence.type.srs.Srs;
 
-/** Log. */
+/**
+ * Usage log. A row keeps the id of the user, application, territory, task, and cartography it
+ * logged after they are deleted: STM_LOG has no foreign key, and a link to a deleted item reads as
+ * null.
+ */
 @Entity
 @EntityListeners(StoredFlagListener.class)
 @Table(name = "STM_LOG")
@@ -52,27 +58,32 @@ public class Log {
 
   /** Originated by this user. */
   @ManyToOne
-  @JoinColumn(name = "LOG_USERID")
+  @NotFound(action = NotFoundAction.IGNORE)
+  @JoinColumn(name = "LOG_USERID", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
   private User user;
 
   /** Originated by this application. */
   @ManyToOne
-  @JoinColumn(name = "LOG_APPID")
+  @NotFound(action = NotFoundAction.IGNORE)
+  @JoinColumn(name = "LOG_APPID", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
   private Application application;
 
   /** Originated in this territory. */
   @ManyToOne
-  @JoinColumn(name = "LOG_TERID")
+  @NotFound(action = NotFoundAction.IGNORE)
+  @JoinColumn(name = "LOG_TERID", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
   private Territory territory;
 
   /** Originated by this task. */
   @ManyToOne
-  @JoinColumn(name = "LOG_TASKID")
+  @NotFound(action = NotFoundAction.IGNORE)
+  @JoinColumn(name = "LOG_TASKID", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
   private Task task;
 
   /** Originated by this cartography. */
   @ManyToOne
-  @JoinColumn(name = "LOG_GIID")
+  @NotFound(action = NotFoundAction.IGNORE)
+  @JoinColumn(name = "LOG_GIID", foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
   private Cartography cartography;
 
   /** Counter (to add up). */

@@ -1,0 +1,2145 @@
+# Written by tools/bin/generate_release_1_2_2.py from tools/seed-data/upgrade/1.2.1-to-1.2.2/
+# and the 1.2.1 stack tag. Runs on a database installed at 1.1.1 to 1.2.1. See docs/database-changelogs.md.
+databaseChangeLog:
+  - property:
+      name: upgrade.defaultLanguage
+      value: ""
+  - changeSet:
+      id: 1.2.2-preflight-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      validCheckSum: ANY
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '1.2.2-not-a-release-row' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              DO $$
+              DECLARE
+                confirmed text := NULLIF(TRIM('${upgrade.defaultLanguage}'), '');
+                stored text;
+                shared_styles text;
+                target record;
+                found bigint;
+                problems text := '';
+              BEGIN
+                SELECT cnf_value INTO stored FROM stm_conf WHERE cnf_name = 'language.default';
+                IF confirmed IS NULL THEN
+                  RAISE EXCEPTION 'set SITMUN_UPGRADE_DEFAULT_LANGUAGE to the language the database text is written in, and set STM_CONF language.default to the same value';
+                END IF;
+                IF stored IS NULL THEN
+                  RAISE EXCEPTION 'STM_CONF language.default is missing and SITMUN_UPGRADE_DEFAULT_LANGUAGE is %; set STM_CONF language.default to that value', confirmed;
+                END IF;
+                IF stored <> confirmed THEN
+                  RAISE EXCEPTION 'SITMUN_UPGRADE_DEFAULT_LANGUAGE is % but STM_CONF language.default is %; fix STM_CONF or the variable', confirmed, stored;
+                END IF;
+                IF NOT EXISTS (SELECT 1 FROM stm_language WHERE lan_shortname = confirmed) THEN
+                  RAISE EXCEPTION 'SITMUN_UPGRADE_DEFAULT_LANGUAGE % is not in STM_LANGUAGE; fix STM_CONF or the variable', confirmed;
+                END IF;
+                SELECT string_agg(geo_id::text, ', ' ORDER BY geo_id) INTO shared_styles FROM stm_geoinfo WHERE geo_styid IN (SELECT geo_styid FROM stm_geoinfo WHERE geo_styid IS NOT NULL GROUP BY geo_styid HAVING COUNT(*) > 1);
+                IF shared_styles IS NOT NULL THEN
+                  RAISE EXCEPTION 'shared geo_styid on cartography ids %', shared_styles;
+                END IF;
+                FOR target IN SELECT * FROM (VALUES ('stm_app', 'app_created'), ('stm_app', 'app_name'), ('stm_app_bckg', 'abc_appid'), ('stm_app_bckg', 'abc_backid'), ('stm_app_ter', 'ate_appid'), ('stm_app_ter', 'ate_terid'), ('stm_avail_gi', 'agi_giid'), ('stm_avail_gi', 'agi_terid'), ('stm_avail_tsk', 'ats_taskid'), ('stm_avail_tsk', 'ats_terid'), ('stm_backgrd', 'bac_name'), ('stm_codelist', 'cod_default'), ('stm_codelist', 'cod_description'), ('stm_codelist', 'cod_list'), ('stm_codelist', 'cod_system'), ('stm_codelist', 'cod_value'), ('stm_comment', 'com_coord_x'), ('stm_comment', 'com_coord_y'), ('stm_conf', 'cnf_name'), ('stm_connect', 'con_driver'), ('stm_connect', 'con_name'), ('stm_fil_gi', 'fgi_giid'), ('stm_fil_gi', 'fgi_name'), ('stm_fil_gi', 'fgi_required'), ('stm_fil_gi', 'fgi_type'), ('stm_geoinfo', 'geo_blocked'), ('stm_geoinfo', 'geo_layers'), ('stm_geoinfo', 'geo_name'), ('stm_geoinfo', 'geo_queryabl'), ('stm_geoinfo', 'geo_queryact'), ('stm_grp_gi', 'ggi_name'), ('stm_grp_tsk', 'gts_name'), ('stm_gter_typ', 'gtt_name'), ('stm_language', 'lan_name'), ('stm_language', 'lan_shortname'), ('stm_par_app', 'pap_name'), ('stm_par_app', 'pap_type'), ('stm_par_app', 'pap_value'), ('stm_par_gi', 'pgi_giid'), ('stm_par_gi', 'pgi_name'), ('stm_par_gi', 'pgi_type'), ('stm_par_gi', 'pgi_value'), ('stm_par_ser', 'pse_name'), ('stm_par_ser', 'pse_serid'), ('stm_par_ser', 'pse_value'), ('stm_par_sgi', 'psg_giid'), ('stm_par_sgi', 'psg_name'), ('stm_par_sgi', 'psg_type'), ('stm_par_sgi', 'psg_value'), ('stm_post', 'pos_terid'), ('stm_post', 'pos_userid'), ('stm_role', 'rol_name'), ('stm_service', 'ser_blocked'), ('stm_service', 'ser_name'), ('stm_service', 'ser_protocol'), ('stm_service', 'ser_url'), ('stm_sty_gi', 'sgi_name'), ('stm_task', 'tas_name'), ('stm_taskrel', 'tar_taskid'), ('stm_taskrel', 'tar_taskrelid'), ('stm_taskrel', 'tar_type'), ('stm_ter_typ', 'tet_name'), ('stm_territory', 'ter_blocked'), ('stm_territory', 'ter_codter'), ('stm_territory', 'ter_name'), ('stm_translation', 'tra_column'), ('stm_translation', 'tra_eleid'), ('stm_translation', 'tra_lanid'), ('stm_translation', 'tra_name'), ('stm_tree', 'tre_name'), ('stm_tree_nod', 'tno_name'), ('stm_tree_nod', 'tno_treeid'), ('stm_tsk_typ', 'tty_enabled'), ('stm_tsk_ui', 'tui_name'), ('stm_user', 'use_adm'), ('stm_user', 'use_blocked'), ('stm_usr_conf', 'uco_roleid'), ('stm_usr_conf', 'uco_rolem'), ('stm_usr_conf', 'uco_terid'), ('stm_usr_conf', 'uco_userid')) AS t(tab, col) LOOP
+                  EXECUTE format('SELECT COUNT(*) FROM %I WHERE %I IS NULL', target.tab, target.col) INTO found;
+                  IF found > 0 THEN
+                    problems := problems || ' ' || target.tab || '.' || target.col || ' (' || found || ' empty)';
+                  END IF;
+                END LOOP;
+                IF problems <> '' THEN
+                  RAISE EXCEPTION 'upgrade from 1.2.1 or earlier: fix these columns first:%', problems;
+                END IF;
+              END $$;
+  - changeSet:
+      id: 1.2.2-22-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '22' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Add relationship between layer 4109 and territory 4
+              INSERT INTO STM_AVAIL_GI (AGI_ID, AGI_GIID, AGI_TERID) VALUES (80, 4109, 4);
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = 81 WHERE SEQ_NAME = 'AGI_ID';
+  - changeSet:
+      id: 1.2.2-23-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '23' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              DROP TABLE STM_TOKEN_USER;
+
+              CREATE TABLE STM_TOKEN_USER
+              (
+                USER_TOKEN_ID INTEGER NOT NULL,
+                USER_ID       INTEGER NOT NULL,
+                CODE_OTP      VARCHAR(150) NOT NULL,
+                EXPIRE_AT     TIMESTAMP(6),
+                ATTEMPT_COUNTER INTEGER NOT NULL,
+                ACTIVE BOOLEAN NOT NULL,
+                PRIMARY KEY (USER_TOKEN_ID)
+              );
+
+              ALTER TABLE STM_TOKEN_USER
+                ADD CONSTRAINT STM_TUS_UK UNIQUE (USER_ID);
+
+              ALTER TABLE STM_USER
+                ADD COLUMN USE_LAST_PASSWORD_CHANGE TIMESTAMP(6);
+  - changeSet:
+      id: 1.2.2-24-1-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '24-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              ALTER TABLE STM_TSK_UI ALTER COLUMN TUI_NAME TYPE VARCHAR(50);
+  - changeSet:
+      id: 1.2.2-24-2-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '24-2' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Update STM_TASK table with human-readable control names
+              UPDATE STM_TASK SET TAS_NAME = 'Map Attribution (API SITNA)' WHERE TAS_ID = 1;
+              UPDATE STM_TASK SET TAS_NAME = 'Basemap Selector (API SITNA)' WHERE TAS_ID = 2;
+              UPDATE STM_TASK SET TAS_NAME = 'Map Click (API SITNA)' WHERE TAS_ID = 3;
+              UPDATE STM_TASK SET TAS_NAME = 'Coordinates Display (API SITNA)' WHERE TAS_ID = 4;
+              UPDATE STM_TASK SET TAS_NAME = 'Data Loader (API SITNA)' WHERE TAS_ID = 5;
+              UPDATE STM_TASK SET TAS_NAME = 'Download Data (API SITNA)' WHERE TAS_ID = 6;
+              UPDATE STM_TASK SET TAS_NAME = 'Draw, Measure and Modify (SILME extension)' WHERE TAS_ID = 7;
+              UPDATE STM_TASK SET TAS_NAME = 'Feature Information (SILME extension)' WHERE TAS_ID = 8;
+              UPDATE STM_TASK SET TAS_NAME = 'Full Screen Mode (API SITNA)' WHERE TAS_ID = 9;
+              UPDATE STM_TASK SET TAS_NAME = 'Geolocation and GPS Tracking (API SITNA)' WHERE TAS_ID = 10;
+              UPDATE STM_TASK SET TAS_NAME = 'Layer Catalog (SILME extension)' WHERE TAS_ID = 11;
+              UPDATE STM_TASK SET TAS_NAME = 'Map Legend (API SITNA)' WHERE TAS_ID = 12;
+              UPDATE STM_TASK SET TAS_NAME = 'Loading Indicator (API SITNA)' WHERE TAS_ID = 13;
+              UPDATE STM_TASK SET TAS_NAME = 'Measure Distance and Area (API SITNA)' WHERE TAS_ID = 14;
+              UPDATE STM_TASK SET TAS_NAME = 'Multi Feature Information (API SITNA)' WHERE TAS_ID = 15;
+              UPDATE STM_TASK SET TAS_NAME = 'Navigation Bar (API SITNA)' WHERE TAS_ID = 16;
+              UPDATE STM_TASK SET TAS_NAME = 'Offline Map Maker (API SITNA)' WHERE TAS_ID = 17;
+              UPDATE STM_TASK SET TAS_NAME = 'Overview Map (API SITNA)' WHERE TAS_ID = 18;
+              UPDATE STM_TASK SET TAS_NAME = 'Popup Window (SILME patch)' WHERE TAS_ID = 19;
+              UPDATE STM_TASK SET TAS_NAME = 'Print Map (API SITNA)' WHERE TAS_ID = 20;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Display (API SITNA)' WHERE TAS_ID = 21;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Bar (API SITNA)' WHERE TAS_ID = 22;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Selector (API SITNA)' WHERE TAS_ID = 23;
+              UPDATE STM_TASK SET TAS_NAME = 'Search (SILME extension)' WHERE TAS_ID = 24;
+              UPDATE STM_TASK SET TAS_NAME = 'Share Map (API SITNA)' WHERE TAS_ID = 25;
+              UPDATE STM_TASK SET TAS_NAME = 'Street View (SILME extension)' WHERE TAS_ID = 26;
+              UPDATE STM_TASK SET TAS_NAME = '3D View (API SITNA)' WHERE TAS_ID = 27;
+              UPDATE STM_TASK SET TAS_NAME = 'Table of Contents (API SITNA)' WHERE TAS_ID = 28;
+              UPDATE STM_TASK SET TAS_NAME = 'WFS Feature Editor (API SITNA)' WHERE TAS_ID = 29;
+              UPDATE STM_TASK SET TAS_NAME = 'WFS Layer Query (API SITNA)' WHERE TAS_ID = 30;
+              UPDATE STM_TASK SET TAS_NAME = 'Work Layer Manager (SILME extension)' WHERE TAS_ID = 31;
+              UPDATE STM_TASK SET TAS_NAME = 'Welcome Panel (API SITNA)' WHERE TAS_ID = 32;
+              UPDATE STM_TASK SET TAS_NAME = 'Help Panel (API SITNA)' WHERE TAS_ID = 33;
+
+              -- Update STM_TSK_UI table: update control names to SILME extensions/patches
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.basemapSelector' WHERE TUI_ID = 2;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.drawMeasureModify.silme.extension' WHERE TUI_ID = 7;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.featureInfo.silme.extension' WHERE TUI_ID = 8;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.layerCatalog.silme.extension' WHERE TUI_ID = 11;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.popup.silme.patch' WHERE TUI_ID = 19;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.search.silme.extension' WHERE TUI_ID = 24;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.streetView.silme.extension' WHERE TUI_ID = 26;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.workLayerManager.silme.extension' WHERE TUI_ID = 31;
+
+              -- Insert new entry for Basemap Selector (SILME extension)
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER) VALUES (34, 'sitna.basemapSelector.silme.extension', 'basemapSelector', 34);
+              INSERT INTO STM_TASK (TAS_ID, TAS_NAME, TAS_SERID, TAS_GTASKID, TAS_TTASKID, TAS_TUIID, TAS_CREATED, TAS_CONNID, TAS_GIID, TAS_PARAMS) VALUES (34, 'Basemap Selector (SILME extension)', NULL, 1, 1, 34, NULL, NULL, NULL, NULL);
+
+              -- Update sequences for TAS_ID and TUI_ID
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TAS_ID), 0) + 1 FROM STM_TASK) WHERE SEQ_NAME = 'TAS_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TUI_ID), 0) + 1 FROM STM_TSK_UI) WHERE SEQ_NAME = 'TUI_ID';
+  - changeSet:
+      id: 1.2.2-25-1-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Replace SILME extension controls with standard SITNA controls
+              -- This changelog creates new standard controls (tasks 35, 36) and replaces references
+              -- to SILME extension controls (tasks 11, 31) in all related tables.
+              -- Note: Tasks 11 and 31 remain in the database but are replaced in all references.
+
+              -- Add standard sitna.layerCatalog control (uses virtual WMS capabilities)
+              -- This is separate from the SILME extension version (TUI_ID = 11, TAS_ID = 11)
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER, TUI_TYPE)
+              VALUES (35, 'sitna.layerCatalog', 'layerCatalog (standard with virtual WMS)', 35, NULL);
+
+              -- Add corresponding task
+              INSERT INTO STM_TASK (TAS_ID, TAS_NAME, TAS_SERID, TAS_GTASKID, TAS_TTASKID, TAS_TUIID, TAS_CREATED, TAS_CONNID, TAS_GIID, TAS_PARAMS)
+              VALUES (35, 'Layer Catalog (API SITNA with virtual WMS)', NULL, 1, 1, 35, NULL, NULL, NULL, NULL);
+
+              -- Add standard sitna.workLayerManager control (native SITNA control)
+              -- This is separate from the SILME extension version (TUI_ID = 31, TAS_ID = 31)
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER, TUI_TYPE)
+              VALUES (36, 'sitna.workLayerManager', 'workLayerManager (standard native control)', 36, NULL);
+
+              -- Add corresponding task
+              INSERT INTO STM_TASK (TAS_ID, TAS_NAME, TAS_SERID, TAS_GTASKID, TAS_TTASKID, TAS_TUIID, TAS_CREATED, TAS_CONNID, TAS_GIID, TAS_PARAMS)
+              VALUES (36, 'Work Layer Manager (API SITNA)', NULL, 1, 1, 36, NULL, NULL, NULL, NULL);
+
+              -- Replace SILME layerCatalog (task ID 11) with native layerCatalog (task ID 35) in available tasks
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 35 WHERE ATS_TASKID = 11;
+
+              -- Replace SILME workLayerManager (task ID 31) with native workLayerManager (task ID 36) in available tasks
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 36 WHERE ATS_TASKID = 31;
+
+              -- Replace SILME layerCatalog (task ID 11) with native layerCatalog (task ID 35) in role tasks
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 35 WHERE RTS_TASKID = 11;
+
+              -- Replace SILME workLayerManager (task ID 31) with native workLayerManager (task ID 36) in role tasks
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 36 WHERE RTS_TASKID = 31;
+
+              -- Replace SILME layerCatalog (task ID 11) with native layerCatalog (task ID 35) in tree nodes
+              -- Note: Initial data has NULL values, but this ensures production databases are migrated
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 35 WHERE TNO_TASKID = 11;
+
+              -- Replace SILME workLayerManager (task ID 31) with native workLayerManager (task ID 36) in tree nodes
+              -- Note: Initial data has NULL values, but this ensures production databases are migrated
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 36 WHERE TNO_TASKID = 31;
+
+              -- Replace SILME layerCatalog (task ID 11) with native layerCatalog (task ID 35) in task relationships
+              -- Note: No initial data exists, but this ensures production databases are migrated
+              UPDATE STM_TASKREL SET TAR_TASKID = 35 WHERE TAR_TASKID = 11;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 35 WHERE TAR_TASKRELID = 11;
+
+              -- Replace SILME workLayerManager (task ID 31) with native workLayerManager (task ID 36) in task relationships
+              -- Note: No initial data exists, but this ensures production databases are migrated
+              UPDATE STM_TASKREL SET TAR_TASKID = 36 WHERE TAR_TASKID = 31;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 36 WHERE TAR_TASKRELID = 31;
+
+              -- Update sequences
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TAS_ID), 0) + 1 FROM STM_TASK) WHERE SEQ_NAME = 'TAS_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TUI_ID), 0) + 1 FROM STM_TSK_UI) WHERE SEQ_NAME = 'TUI_ID';
+  - changeSet:
+      id: 1.2.2-25-2-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-2' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Restrict tasks for application 12 and territory 4
+              -- Ensure only the specified tasks are available for this application-territory combination
+
+              -- Remove unauthorized task-role associations for application 12
+              -- Delete task-role associations for tasks NOT in the allowed list
+              DELETE FROM STM_ROL_TSK
+              WHERE RTS_ROLEID IN (
+                SELECT ARO_ROLEID FROM STM_APP_ROL WHERE ARO_APPID = 12
+              )
+              AND RTS_TASKID NOT IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 16, 18, 19, 20, 22, 24, 25, 26, 27, 35, 36, 32281, 32282, 32283, 32285, 32286, 32287);
+
+              -- Ensure allowed tasks are associated with application 12 roles
+              -- Insert task-role associations for allowed tasks with application 12 roles (only if they don't exist)
+  - changeSet:
+      id: 1.2.2-25-3-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-3' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_ROL_TSK (RTS_ROLEID, RTS_TASKID)
+              SELECT DISTINCT aro.ARO_ROLEID, allowed_tasks.task_id
+              FROM STM_APP_ROL aro
+              CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (12), (13), (14), (16), (18), (19), (20), (22), (24), (25), (26), (27), (35), (36), (32281), (32282), (32283), (32285), (32286), (32287)) AS allowed_tasks(task_id)
+              WHERE aro.ARO_APPID = 12
+              AND NOT EXISTS (
+                SELECT 1 FROM STM_ROL_TSK rts
+                WHERE rts.RTS_ROLEID = aro.ARO_ROLEID
+                AND rts.RTS_TASKID = allowed_tasks.task_id
+              );
+  - changeSet:
+      id: 1.2.2-25-4-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-4' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              DELETE FROM STM_AVAIL_TSK
+              WHERE ATS_TERID = 4
+              AND ATS_TASKID NOT IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 16, 18, 19, 20, 22, 24, 25, 26, 27, 35, 36, 32281, 32282, 32283, 32285, 32286, 32287);
+
+              -- Ensure allowed tasks are available to territory 4
+              -- Insert task availabilities for allowed tasks that don't already exist
+  - changeSet:
+      id: 1.2.2-25-5-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-5' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              WITH base_id AS (SELECT COALESCE(MAX(ATS_ID), 0) AS base FROM STM_AVAIL_TSK),
+              allowed_tasks AS (
+                SELECT task_id, ROW_NUMBER() OVER (ORDER BY task_id) AS rn
+                FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (12), (13), (14), (16), (18), (19), (20), (22), (24), (25), (26), (27), (35), (36), (32281), (32282), (32283), (32285), (32286), (32287)) AS t(task_id)
+                WHERE NOT EXISTS (SELECT 1 FROM STM_AVAIL_TSK WHERE ATS_TERID = 4 AND ATS_TASKID = t.task_id)
+              )
+              INSERT INTO STM_AVAIL_TSK (ATS_ID, ATS_TERID, ATS_TASKID, ATS_CREATED)
+              SELECT base_id.base + allowed_tasks.rn, 4, allowed_tasks.task_id, CURRENT_TIMESTAMP
+              FROM allowed_tasks, base_id;
+  - changeSet:
+      id: 1.2.2-25-6-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-6' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(ATS_ID), 0) + 1 FROM STM_AVAIL_TSK) WHERE SEQ_NAME = 'ATS_ID';
+  - changeSet:
+      id: 1.2.2-26-1-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '26-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Normalize task names to standard SITNA wording
+              UPDATE STM_TASK SET TAS_NAME = 'Draw, Measure and Modify (API SITNA)' WHERE TAS_ID = 7;
+              UPDATE STM_TASK SET TAS_NAME = 'Feature Information (API SITNA)' WHERE TAS_ID = 8;
+              UPDATE STM_TASK SET TAS_NAME = 'Layer Catalog (API SITNA)' WHERE TAS_ID = 11;
+              UPDATE STM_TASK SET TAS_NAME = 'Popup Window (API SITNA)' WHERE TAS_ID = 19;
+              UPDATE STM_TASK SET TAS_NAME = 'Search (API SITNA)' WHERE TAS_ID = 24;
+              UPDATE STM_TASK SET TAS_NAME = 'Street View (API SITNA)' WHERE TAS_ID = 26;
+              UPDATE STM_TASK SET TAS_NAME = 'Work Layer Manager (API SITNA)' WHERE TAS_ID = 31;
+              UPDATE STM_TASK SET TAS_NAME = 'Basemap Selector (API SITNA)' WHERE TAS_ID = 34;
+  - changeSet:
+      id: 1.2.2-27-1-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '27-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Revert SILME-specific UI control names to standard SITNA names
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.basemapSelector' WHERE TUI_ID = 2;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.drawMeasureModify' WHERE TUI_ID = 7;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.featureInfo' WHERE TUI_ID = 8;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.layerCatalog' WHERE TUI_ID = 11;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.popup' WHERE TUI_ID = 19;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.search' WHERE TUI_ID = 24;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.streetView' WHERE TUI_ID = 26;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.workLayerManager' WHERE TUI_ID = 31;
+
+              -- Merge duplicate controls to canonical task IDs
+              -- layerCatalog: 11 -> 35
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 35 WHERE ATS_TASKID = 11;
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 35 WHERE RTS_TASKID = 11;
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 35 WHERE TNO_TASKID = 11;
+              UPDATE STM_TASKREL SET TAR_TASKID = 35 WHERE TAR_TASKID = 11;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 35 WHERE TAR_TASKRELID = 11;
+              UPDATE STM_LOG SET LOG_TASKID = 35 WHERE LOG_TASKID = 11;
+
+              -- workLayerManager: 31 -> 36
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 36 WHERE ATS_TASKID = 31;
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 36 WHERE RTS_TASKID = 31;
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 36 WHERE TNO_TASKID = 31;
+              UPDATE STM_TASKREL SET TAR_TASKID = 36 WHERE TAR_TASKID = 31;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 36 WHERE TAR_TASKRELID = 31;
+              UPDATE STM_LOG SET LOG_TASKID = 36 WHERE LOG_TASKID = 31;
+
+              -- basemapSelector SILME: 34 -> 2
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 2 WHERE ATS_TASKID = 34;
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 2 WHERE RTS_TASKID = 34;
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 2 WHERE TNO_TASKID = 34;
+              UPDATE STM_TASKREL SET TAR_TASKID = 2 WHERE TAR_TASKID = 34;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 2 WHERE TAR_TASKRELID = 34;
+              UPDATE STM_LOG SET LOG_TASKID = 2 WHERE LOG_TASKID = 34;
+
+              -- Remove unsupported controls
+              DELETE FROM STM_AVAIL_TSK WHERE ATS_TASKID IN (28, 32, 33);
+              DELETE FROM STM_ROL_TSK WHERE RTS_TASKID IN (28, 32, 33);
+              UPDATE STM_TREE_NOD SET TNO_TASKID = NULL WHERE TNO_TASKID IN (28, 32, 33);
+              DELETE FROM STM_TASKREL WHERE TAR_TASKID IN (28, 32, 33) OR TAR_TASKRELID IN (28, 32, 33);
+              UPDATE STM_LOG SET LOG_TASKID = NULL WHERE LOG_TASKID IN (28, 32, 33);
+
+              -- Remove duplicate and unsupported tasks
+              DELETE FROM STM_TASK WHERE TAS_ID IN (11, 31, 34, 28, 32, 33);
+
+              -- Remove duplicate and unsupported UI controls
+              DELETE FROM STM_TSK_UI WHERE TUI_ID IN (11, 31, 34, 28, 32, 33);
+
+              -- Update sequences after cleanup
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TAS_ID), 0) + 1 FROM STM_TASK) WHERE SEQ_NAME = 'TAS_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TUI_ID), 0) + 1 FROM STM_TSK_UI) WHERE SEQ_NAME = 'TUI_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(ATS_ID), 0) + 1 FROM STM_AVAIL_TSK) WHERE SEQ_NAME = 'ATS_ID';
+  - changeSet:
+      id: 1.2.2-28-1-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '28-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Update search placename parameters to new schema
+              UPDATE STM_TASK
+              SET TAS_PARAMS = '{"parameters":[{"name":"placename","type":"object","value":"{\"url\":\"https://ide.cime.es/geoserver2/base_referencia/wfs\",\"featurePrefix\":\"base_referencia\",\"featureType\":[\"re007top_nomenclator_aux\"],\"geometryName\":\"the_geom\",\"dataIdProperty\":[\"gid\"],\"queryProperties\":{\"firstQueryWord\":[\"nom\",\"dstipus\",\"dsmun\",\"cerca\"]},\"suggestionListHeader\":{\"labelKey\":\"search.list.placename\",\"colorSource\":\"strokeColor\"},\"outputProperties\":[\"nom\",\"dstipus\",\"dsmun\",\"gid\"],\"suggestionTemplate\":\"{0} ({1}) - {2}\",\"outputFormat\":\"JSON\",\"searchWeight\":7,\"styles\":[{\"point\":{\"radius\":0,\"label\":\"nom\",\"fontColor\":\"#CB0000\",\"fontSize\":14,\"labelOutlineColor\":\"#FFFFFF\",\"labelOutlineWidth\":4}}]}"}]}'
+              WHERE TAS_ID = 24;
+  - changeSet:
+      id: 1.2.2-29-1-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '29-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              --
+              -- Align task names with backend-core seed data
+              UPDATE STM_TASK SET TAS_NAME = 'Map Attribution' WHERE TAS_ID = 1;
+              UPDATE STM_TASK SET TAS_NAME = 'Basemap Selector' WHERE TAS_ID = 2;
+              UPDATE STM_TASK SET TAS_NAME = 'Map Click' WHERE TAS_ID = 3;
+              UPDATE STM_TASK SET TAS_NAME = 'Coordinates Display' WHERE TAS_ID = 4;
+              UPDATE STM_TASK SET TAS_NAME = 'Data Loader' WHERE TAS_ID = 5;
+              UPDATE STM_TASK SET TAS_NAME = 'Download Data' WHERE TAS_ID = 6;
+              UPDATE STM_TASK SET TAS_NAME = 'Draw, Measure and Modify' WHERE TAS_ID = 7;
+              UPDATE STM_TASK SET TAS_NAME = 'Feature Information' WHERE TAS_ID = 8;
+              UPDATE STM_TASK SET TAS_NAME = 'Full Screen Mode' WHERE TAS_ID = 9;
+              UPDATE STM_TASK SET TAS_NAME = 'Geolocation and GPS Tracking' WHERE TAS_ID = 10;
+              UPDATE STM_TASK SET TAS_NAME = 'Layer Catalog' WHERE TAS_ID = 11;
+              UPDATE STM_TASK SET TAS_NAME = 'Map Legend' WHERE TAS_ID = 12;
+              UPDATE STM_TASK SET TAS_NAME = 'Loading Indicator' WHERE TAS_ID = 13;
+              UPDATE STM_TASK SET TAS_NAME = 'Measure Distance and Area' WHERE TAS_ID = 14;
+              UPDATE STM_TASK SET TAS_NAME = 'Multi Feature Information' WHERE TAS_ID = 15;
+              UPDATE STM_TASK SET TAS_NAME = 'Navigation Bar' WHERE TAS_ID = 16;
+              UPDATE STM_TASK SET TAS_NAME = 'Offline Map Maker (disabled by default in viewer)' WHERE TAS_ID = 17;
+              UPDATE STM_TASK SET TAS_NAME = 'Overview Map' WHERE TAS_ID = 18;
+              UPDATE STM_TASK SET TAS_NAME = 'Popup Window' WHERE TAS_ID = 19;
+              UPDATE STM_TASK SET TAS_NAME = 'Print Map' WHERE TAS_ID = 20;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Display' WHERE TAS_ID = 21;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Bar' WHERE TAS_ID = 22;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Selector' WHERE TAS_ID = 23;
+              UPDATE STM_TASK SET TAS_NAME = 'Search' WHERE TAS_ID = 24;
+              UPDATE STM_TASK SET TAS_NAME = 'Share Map' WHERE TAS_ID = 25;
+              UPDATE STM_TASK SET TAS_NAME = 'Street View' WHERE TAS_ID = 26;
+              UPDATE STM_TASK SET TAS_NAME = '3D View' WHERE TAS_ID = 27;
+              UPDATE STM_TASK SET TAS_NAME = 'WFS Feature Editor (disabled by default in viewer)' WHERE TAS_ID = 29;
+              UPDATE STM_TASK SET TAS_NAME = 'WFS Layer Query' WHERE TAS_ID = 30;
+              UPDATE STM_TASK SET TAS_NAME = 'Work Layer Manager' WHERE TAS_ID = 31;
+              UPDATE STM_TASK SET TAS_NAME = 'Events' WHERE TAS_ID = 35;
+              UPDATE STM_TASK SET TAS_NAME = 'Timetable' WHERE TAS_ID = 36;
+  - changeSet:
+      id: 1.2.2-30-1-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '30-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              --
+              -- Remove task rows not present in backend-core seed data
+              DELETE FROM STM_TASK WHERE TAS_ID IN (28, 32, 33);
+  - changeSet:
+      id: 1.2.2-31-1-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '31-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              --
+              -- Align task UI controls with backend-core seed data
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.attribution', TUI_TOOLTIP = 'attribution', TUI_ORDER = 1 WHERE TUI_ID = 1;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.basemapSelector', TUI_TOOLTIP = 'basemapSelector', TUI_ORDER = 2 WHERE TUI_ID = 2;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.click', TUI_TOOLTIP = 'click', TUI_ORDER = 3 WHERE TUI_ID = 3;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.coordinates', TUI_TOOLTIP = 'coordinates', TUI_ORDER = 4 WHERE TUI_ID = 4;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.dataLoader', TUI_TOOLTIP = 'dataLoader', TUI_ORDER = 5 WHERE TUI_ID = 5;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.download', TUI_TOOLTIP = 'download', TUI_ORDER = 6 WHERE TUI_ID = 6;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.drawMeasureModify', TUI_TOOLTIP = 'drawMeasureModify', TUI_ORDER = 7 WHERE TUI_ID = 7;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.featureInfo', TUI_TOOLTIP = 'featureInfo', TUI_ORDER = 8 WHERE TUI_ID = 8;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.fullScreen', TUI_TOOLTIP = 'fullScreen', TUI_ORDER = 9 WHERE TUI_ID = 9;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.geolocation', TUI_TOOLTIP = 'geolocation', TUI_ORDER = 10 WHERE TUI_ID = 10;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.layerCatalog', TUI_TOOLTIP = 'layerCatalog', TUI_ORDER = 11 WHERE TUI_ID = 11;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.legend', TUI_TOOLTIP = 'legend', TUI_ORDER = 12 WHERE TUI_ID = 12;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.loadingIndicator', TUI_TOOLTIP = 'loadingIndicator', TUI_ORDER = 13 WHERE TUI_ID = 13;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.measure', TUI_TOOLTIP = 'measure', TUI_ORDER = 14 WHERE TUI_ID = 14;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.multiFeatureInfo', TUI_TOOLTIP = 'multiFeatureInfo', TUI_ORDER = 15 WHERE TUI_ID = 15;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.navBar', TUI_TOOLTIP = 'navBar', TUI_ORDER = 16 WHERE TUI_ID = 16;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.offlineMapMaker', TUI_TOOLTIP = 'offlineMapMaker', TUI_ORDER = 17 WHERE TUI_ID = 17;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.overviewMap', TUI_TOOLTIP = 'overviewMap', TUI_ORDER = 18 WHERE TUI_ID = 18;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.popup', TUI_TOOLTIP = 'popup', TUI_ORDER = 19 WHERE TUI_ID = 19;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.printMap', TUI_TOOLTIP = 'printMap', TUI_ORDER = 20 WHERE TUI_ID = 20;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.scale', TUI_TOOLTIP = 'scale', TUI_ORDER = 21 WHERE TUI_ID = 21;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.scaleBar', TUI_TOOLTIP = 'scaleBar', TUI_ORDER = 22 WHERE TUI_ID = 22;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.scaleSelector', TUI_TOOLTIP = 'scaleSelector', TUI_ORDER = 23 WHERE TUI_ID = 23;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.search', TUI_TOOLTIP = 'search', TUI_ORDER = 24 WHERE TUI_ID = 24;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.share', TUI_TOOLTIP = 'share', TUI_ORDER = 25 WHERE TUI_ID = 25;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.streetView', TUI_TOOLTIP = 'streetView', TUI_ORDER = 26 WHERE TUI_ID = 26;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.threed', TUI_TOOLTIP = 'threed', TUI_ORDER = 27 WHERE TUI_ID = 27;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.WFSEdit', TUI_TOOLTIP = 'WFSEdit', TUI_ORDER = 29 WHERE TUI_ID = 29;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.WFSQuery', TUI_TOOLTIP = 'WFSQuery', TUI_ORDER = 30 WHERE TUI_ID = 30;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.workLayerManager', TUI_TOOLTIP = 'workLayerManager', TUI_ORDER = 31 WHERE TUI_ID = 31;
+              DELETE FROM STM_TSK_UI WHERE TUI_ID IN (28, 32, 33);
+  - changeSet:
+      id: 1.2.2-32-1-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '32-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Remove div parameter from printMap task configuration
+              UPDATE STM_TASK
+              SET TAS_PARAMS = '{"parameters":[{"name":"logo","type":"string","value":"https://ide.cime.es/stm3/admin/assets/img/logos/logo_sitmun.svg"},{"name":"legend","type":"object","value":"{\"visible\":true}"}]}'
+              WHERE TAS_ID = 20;
+  - changeSet:
+      id: 1.2.2-schema-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '1.2.2-not-a-release-row' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: false
+            endDelimiter: "\n@end"
+            sql: |
+              ALTER TABLE stm_app ALTER COLUMN app_created SET DEFAULT CURRENT_TIMESTAMP;
+              @end
+              ALTER TABLE stm_app ALTER COLUMN app_created SET NOT NULL;
+              @end
+              ALTER TABLE stm_app ALTER COLUMN app_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_app_bckg ALTER COLUMN abc_appid SET NOT NULL;
+              @end
+              ALTER TABLE stm_app_bckg ALTER COLUMN abc_backid SET NOT NULL;
+              @end
+              ALTER TABLE stm_app_ter ALTER COLUMN ate_appid SET NOT NULL;
+              @end
+              ALTER TABLE stm_app_ter ALTER COLUMN ate_terid SET NOT NULL;
+              @end
+              ALTER TABLE stm_avail_gi ALTER COLUMN agi_giid SET NOT NULL;
+              @end
+              ALTER TABLE stm_avail_gi ALTER COLUMN agi_terid SET NOT NULL;
+              @end
+              ALTER TABLE stm_avail_tsk ALTER COLUMN ats_taskid SET NOT NULL;
+              @end
+              ALTER TABLE stm_avail_tsk ALTER COLUMN ats_terid SET NOT NULL;
+              @end
+              ALTER TABLE stm_backgrd ALTER COLUMN bac_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_codelist ALTER COLUMN cod_default SET NOT NULL;
+              @end
+              ALTER TABLE stm_codelist ALTER COLUMN cod_description SET NOT NULL;
+              @end
+              ALTER TABLE stm_codelist ALTER COLUMN cod_list TYPE varchar(250);
+              @end
+              ALTER TABLE stm_codelist ALTER COLUMN cod_list SET NOT NULL;
+              @end
+              ALTER TABLE stm_codelist ALTER COLUMN cod_system SET NOT NULL;
+              @end
+              ALTER TABLE stm_codelist ALTER COLUMN cod_value TYPE varchar(250);
+              @end
+              ALTER TABLE stm_codelist ALTER COLUMN cod_value SET NOT NULL;
+              @end
+              ALTER TABLE stm_comment ALTER COLUMN com_coord_x SET NOT NULL;
+              @end
+              ALTER TABLE stm_comment ALTER COLUMN com_coord_y SET NOT NULL;
+              @end
+              ALTER TABLE stm_conf ALTER COLUMN cnf_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_connect ALTER COLUMN con_driver SET NOT NULL;
+              @end
+              ALTER TABLE stm_connect ALTER COLUMN con_name TYPE varchar(80);
+              @end
+              ALTER TABLE stm_connect ALTER COLUMN con_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_fil_gi ALTER COLUMN fgi_column TYPE varchar(250);
+              @end
+              ALTER TABLE stm_fil_gi ALTER COLUMN fgi_giid SET NOT NULL;
+              @end
+              ALTER TABLE stm_fil_gi ALTER COLUMN fgi_name TYPE varchar(80);
+              @end
+              ALTER TABLE stm_fil_gi ALTER COLUMN fgi_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_fil_gi ALTER COLUMN fgi_required SET NOT NULL;
+              @end
+              ALTER TABLE stm_fil_gi ALTER COLUMN fgi_type SET NOT NULL;
+              @end
+              ALTER TABLE stm_geoinfo ALTER COLUMN geo_blocked SET NOT NULL;
+              @end
+              ALTER TABLE stm_geoinfo ALTER COLUMN geo_layers SET NOT NULL;
+              @end
+              ALTER TABLE stm_geoinfo ALTER COLUMN geo_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_geoinfo ALTER COLUMN geo_queryabl SET NOT NULL;
+              @end
+              ALTER TABLE stm_geoinfo ALTER COLUMN geo_queryact SET NOT NULL;
+              @end
+              ALTER TABLE stm_grp_gi ALTER COLUMN ggi_name TYPE varchar(80);
+              @end
+              ALTER TABLE stm_grp_gi ALTER COLUMN ggi_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_grp_tsk ALTER COLUMN gts_name TYPE varchar(80);
+              @end
+              ALTER TABLE stm_grp_tsk ALTER COLUMN gts_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_gter_typ ALTER COLUMN gtt_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_language ALTER COLUMN lan_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_language ALTER COLUMN lan_shortname SET NOT NULL;
+              @end
+              ALTER TABLE stm_log ALTER COLUMN log_format TYPE varchar(250);
+              @end
+              ALTER TABLE stm_log ALTER COLUMN log_srs TYPE varchar(250);
+              @end
+              ALTER TABLE stm_log ALTER COLUMN log_ter TYPE varchar(250);
+              @end
+              ALTER TABLE stm_par_app ALTER COLUMN pap_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_app ALTER COLUMN pap_type TYPE varchar(250);
+              @end
+              ALTER TABLE stm_par_app ALTER COLUMN pap_type SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_app ALTER COLUMN pap_value SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_gi ALTER COLUMN pgi_format TYPE varchar(250);
+              @end
+              ALTER TABLE stm_par_gi ALTER COLUMN pgi_giid SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_gi ALTER COLUMN pgi_name TYPE varchar(250);
+              @end
+              ALTER TABLE stm_par_gi ALTER COLUMN pgi_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_gi ALTER COLUMN pgi_type TYPE varchar(250);
+              @end
+              ALTER TABLE stm_par_gi ALTER COLUMN pgi_type SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_gi ALTER COLUMN pgi_value SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_ser ALTER COLUMN pse_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_ser ALTER COLUMN pse_serid SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_ser ALTER COLUMN pse_type TYPE varchar(250);
+              @end
+              ALTER TABLE stm_par_ser ALTER COLUMN pse_value SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_sgi ALTER COLUMN psg_format TYPE varchar(250);
+              @end
+              ALTER TABLE stm_par_sgi ALTER COLUMN psg_giid SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_sgi ALTER COLUMN psg_name TYPE varchar(250);
+              @end
+              ALTER TABLE stm_par_sgi ALTER COLUMN psg_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_sgi ALTER COLUMN psg_type TYPE varchar(250);
+              @end
+              ALTER TABLE stm_par_sgi ALTER COLUMN psg_type SET NOT NULL;
+              @end
+              ALTER TABLE stm_par_sgi ALTER COLUMN psg_value SET NOT NULL;
+              @end
+              ALTER TABLE stm_post ALTER COLUMN pos_terid SET NOT NULL;
+              @end
+              ALTER TABLE stm_post ALTER COLUMN pos_userid SET NOT NULL;
+              @end
+              ALTER TABLE stm_role ALTER COLUMN rol_name TYPE varchar(250);
+              @end
+              ALTER TABLE stm_role ALTER COLUMN rol_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_service ALTER COLUMN ser_blocked SET NOT NULL;
+              @end
+              ALTER TABLE stm_service ALTER COLUMN ser_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_service ALTER COLUMN ser_protocol SET NOT NULL;
+              @end
+              ALTER TABLE stm_service ALTER COLUMN ser_url SET NOT NULL;
+              @end
+              ALTER TABLE stm_sty_gi ALTER COLUMN sgi_lurl_url TYPE varchar(4000);
+              @end
+              ALTER TABLE stm_sty_gi ALTER COLUMN sgi_name TYPE varchar(80);
+              @end
+              ALTER TABLE stm_sty_gi ALTER COLUMN sgi_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_sty_gi ALTER COLUMN sgi_title TYPE varchar(250);
+              @end
+              ALTER TABLE stm_task ALTER COLUMN tas_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_taskrel ALTER COLUMN tar_taskid SET NOT NULL;
+              @end
+              ALTER TABLE stm_taskrel ALTER COLUMN tar_taskrelid SET NOT NULL;
+              @end
+              ALTER TABLE stm_taskrel ALTER COLUMN tar_type SET NOT NULL;
+              @end
+              ALTER TABLE stm_ter_typ ALTER COLUMN tet_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_territory ALTER COLUMN ter_blocked SET NOT NULL;
+              @end
+              ALTER TABLE stm_territory ALTER COLUMN ter_codter SET NOT NULL;
+              @end
+              ALTER TABLE stm_territory ALTER COLUMN ter_email TYPE varchar(250);
+              @end
+              ALTER TABLE stm_territory ALTER COLUMN ter_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_territory ALTER COLUMN ter_scope TYPE varchar(250);
+              @end
+              ALTER TABLE stm_translation ALTER COLUMN tra_column SET NOT NULL;
+              @end
+              ALTER TABLE stm_translation ALTER COLUMN tra_eleid SET NOT NULL;
+              @end
+              ALTER TABLE stm_translation ALTER COLUMN tra_lanid SET NOT NULL;
+              @end
+              ALTER TABLE stm_translation ALTER COLUMN tra_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_tree ALTER COLUMN tre_name TYPE varchar(100);
+              @end
+              ALTER TABLE stm_tree ALTER COLUMN tre_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_tree_nod ALTER COLUMN tno_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_tree_nod ALTER COLUMN tno_treeid SET NOT NULL;
+              @end
+              ALTER TABLE stm_tsk_typ ALTER COLUMN tty_enabled SET NOT NULL;
+              @end
+              ALTER TABLE stm_tsk_ui ALTER COLUMN tui_name SET NOT NULL;
+              @end
+              ALTER TABLE stm_user ALTER COLUMN use_adm SET NOT NULL;
+              @end
+              ALTER TABLE stm_user ALTER COLUMN use_blocked SET NOT NULL;
+              @end
+              ALTER TABLE stm_usr_conf ALTER COLUMN uco_roleid SET NOT NULL;
+              @end
+              ALTER TABLE stm_usr_conf ALTER COLUMN uco_rolem SET NOT NULL;
+              @end
+              ALTER TABLE stm_usr_conf ALTER COLUMN uco_terid SET NOT NULL;
+              @end
+              ALTER TABLE stm_usr_conf ALTER COLUMN uco_userid SET NOT NULL;
+              @end
+              DO $$
+              DECLARE
+                key record;
+              BEGIN
+                FOR key IN SELECT conrelid::regclass AS tab, conname FROM pg_constraint
+                  WHERE connamespace = current_schema()::regnamespace AND conrelid::regclass::text LIKE 'stm\_%'
+                    AND (contype IN ('f', 'u') OR (contype = 'p' AND conrelid = 'stm_ggi_gi'::regclass))
+                  ORDER BY contype
+                LOOP
+                  EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', key.tab, key.conname);
+                END LOOP;
+                FOR key IN SELECT attrelid::regclass AS tab, attname AS conname FROM pg_attribute
+                  WHERE attrelid::regclass::text LIKE 'stm\_%' AND atttypid = 'timestamp'::regtype AND atttypmod = -1
+                    AND attnum > 0 AND NOT attisdropped
+                    AND attrelid IN (SELECT oid FROM pg_class WHERE relkind = 'r' AND relnamespace = current_schema()::regnamespace)
+                LOOP
+                  EXECUTE format('ALTER TABLE %s ALTER COLUMN %I TYPE timestamp(6)', key.tab, key.conname);
+                END LOOP;
+              END $$;
+              @end
+              ALTER TABLE stm_ggi_gi ADD CONSTRAINT stm_ggi_gi_pkey PRIMARY KEY (ggg_ggiid, ggg_giid);
+              @end
+              ALTER TABLE stm_app_bckg ADD CONSTRAINT stm_apf_uk UNIQUE (abc_appid, abc_backid);
+              @end
+              ALTER TABLE stm_app_ter ADD CONSTRAINT stm_apt_uk UNIQUE (ate_appid, ate_terid);
+              @end
+              ALTER TABLE stm_avail_gi ADD CONSTRAINT stm_agi_uk UNIQUE (agi_terid, agi_giid);
+              @end
+              ALTER TABLE stm_avail_tsk ADD CONSTRAINT stm_ats_uk UNIQUE (ats_terid, ats_taskid);
+              @end
+              ALTER TABLE stm_codelist ADD CONSTRAINT stm_cod_uk UNIQUE (cod_list, cod_value);
+              @end
+              ALTER TABLE stm_conf ADD CONSTRAINT stm_conf_name_uk UNIQUE (cnf_name);
+              @end
+              ALTER TABLE stm_gter_typ ADD CONSTRAINT stm_gtt_name_uk UNIQUE (gtt_name);
+              @end
+              ALTER TABLE stm_language ADD CONSTRAINT stm_lan_uk UNIQUE (lan_shortname);
+              @end
+              ALTER TABLE stm_role ADD CONSTRAINT stm_rol_name_uk UNIQUE (rol_name);
+              @end
+              ALTER TABLE stm_ter_typ ADD CONSTRAINT stm_tet_name_uk UNIQUE (tet_name);
+              @end
+              ALTER TABLE stm_territory ADD CONSTRAINT stm_ter_name_uk UNIQUE (ter_name);
+              @end
+              ALTER TABLE stm_translation ADD CONSTRAINT stm_tra_uk UNIQUE (tra_eleid, tra_column, tra_lanid);
+              @end
+              ALTER TABLE stm_user ADD CONSTRAINT stm_use_name_uk UNIQUE (use_user);
+              @end
+              ALTER TABLE stm_usr_conf ADD CONSTRAINT stm_uco_uk UNIQUE (uco_userid, uco_terid, uco_roleid, uco_rolem);
+              @end
+              ALTER TABLE stm_token_user ADD CONSTRAINT stm_tus_uk UNIQUE (user_id);
+              @end
+              ALTER TABLE stm_app ADD CONSTRAINT stm_app_fk_use FOREIGN KEY (app_creatorid) REFERENCES stm_user(use_id);
+              @end
+              ALTER TABLE stm_app ADD CONSTRAINT stm_app_fk_ggi FOREIGN KEY (app_ggiid) REFERENCES stm_grp_gi(ggi_id);
+              @end
+              ALTER TABLE stm_app_bckg ADD CONSTRAINT stm_abc_fk_app FOREIGN KEY (abc_appid) REFERENCES stm_app(app_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_app_bckg ADD CONSTRAINT stm_abc_fk_fon FOREIGN KEY (abc_backid) REFERENCES stm_backgrd(bac_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_app_ter ADD CONSTRAINT stm_ate_fk_app FOREIGN KEY (ate_appid) REFERENCES stm_app(app_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_app_ter ADD CONSTRAINT stm_ate_fk_ter FOREIGN KEY (ate_terid) REFERENCES stm_territory(ter_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_app_rol ADD CONSTRAINT stm_aro_fk_app FOREIGN KEY (aro_appid) REFERENCES stm_app(app_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_app_rol ADD CONSTRAINT stm_aro_fk_rol FOREIGN KEY (aro_roleid) REFERENCES stm_role(rol_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_app_tree ADD CONSTRAINT stm_atr_fk_app FOREIGN KEY (atr_appid) REFERENCES stm_app(app_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_app_tree ADD CONSTRAINT stm_atr_fk_tre FOREIGN KEY (atr_treeid) REFERENCES stm_tree(tre_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_avail_gi ADD CONSTRAINT stm_agi_fk_geo FOREIGN KEY (agi_giid) REFERENCES stm_geoinfo(geo_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_avail_gi ADD CONSTRAINT stm_agi_fk_ter FOREIGN KEY (agi_terid) REFERENCES stm_territory(ter_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_avail_tsk ADD CONSTRAINT stm_ats_fk_tas FOREIGN KEY (ats_taskid) REFERENCES stm_task(tas_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_avail_tsk ADD CONSTRAINT stm_ats_fk_ter FOREIGN KEY (ats_terid) REFERENCES stm_territory(ter_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_backgrd ADD CONSTRAINT stm_bac_fk_ggi FOREIGN KEY (bac_ggiid) REFERENCES stm_grp_gi(ggi_id);
+              @end
+              ALTER TABLE stm_comment ADD CONSTRAINT stm_com_fk_app FOREIGN KEY (com_appid) REFERENCES stm_app(app_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_comment ADD CONSTRAINT stm_com_fk_use FOREIGN KEY (com_userid) REFERENCES stm_user(use_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_fil_gi ADD CONSTRAINT stm_fgi_fk_geo FOREIGN KEY (fgi_giid) REFERENCES stm_geoinfo(geo_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_fil_gi ADD CONSTRAINT stm_fgi_fk_tet FOREIGN KEY (fgi_typid) REFERENCES stm_ter_typ(tet_id);
+              @end
+              ALTER TABLE stm_geoinfo ADD CONSTRAINT stm_geo_fk_con FOREIGN KEY (geo_connid) REFERENCES stm_connect(con_id);
+              @end
+              ALTER TABLE stm_geoinfo ADD CONSTRAINT stm_geo_fk_ser FOREIGN KEY (geo_serid) REFERENCES stm_service(ser_id);
+              @end
+              ALTER TABLE stm_geoinfo ADD CONSTRAINT stm_geo_fk_sersel FOREIGN KEY (geo_serselid) REFERENCES stm_service(ser_id);
+              @end
+              ALTER TABLE stm_geoinfo ADD CONSTRAINT stm_geo_fk_sgi FOREIGN KEY (geo_styid) REFERENCES stm_sty_gi(sgi_id);
+              @end
+              ALTER TABLE stm_ggi_gi ADD CONSTRAINT stm_ggg_fk_ggi FOREIGN KEY (ggg_ggiid) REFERENCES stm_grp_gi(ggi_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_ggi_gi ADD CONSTRAINT stm_ggg_fk_geo FOREIGN KEY (ggg_giid) REFERENCES stm_geoinfo(geo_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_grp_ter ADD CONSTRAINT stm_gte_fk_ter FOREIGN KEY (gte_terid) REFERENCES stm_territory(ter_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_grp_ter ADD CONSTRAINT stm_gte_fk_term FOREIGN KEY (gte_termid) REFERENCES stm_territory(ter_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_par_app ADD CONSTRAINT stm_pap_fk_app FOREIGN KEY (pap_appid) REFERENCES stm_app(app_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_par_gi ADD CONSTRAINT stm_pgi_fk_geo FOREIGN KEY (pgi_giid) REFERENCES stm_geoinfo(geo_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_par_sgi ADD CONSTRAINT stm_psg_fk_geo FOREIGN KEY (psg_giid) REFERENCES stm_geoinfo(geo_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_par_ser ADD CONSTRAINT stm_pse_fk_ser FOREIGN KEY (pse_serid) REFERENCES stm_service(ser_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_post ADD CONSTRAINT stm_pos_fk_ter FOREIGN KEY (pos_terid) REFERENCES stm_territory(ter_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_post ADD CONSTRAINT stm_pos_fk_use FOREIGN KEY (pos_userid) REFERENCES stm_user(use_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_rol_ggi ADD CONSTRAINT stm_rgg_fk_ggi FOREIGN KEY (rgg_ggiid) REFERENCES stm_grp_gi(ggi_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_rol_ggi ADD CONSTRAINT stm_rgg_fk_rol FOREIGN KEY (rgg_roleid) REFERENCES stm_role(rol_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_rol_tsk ADD CONSTRAINT stm_rts_fk_rol FOREIGN KEY (rts_roleid) REFERENCES stm_role(rol_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_rol_tsk ADD CONSTRAINT stm_rts_fk_tas FOREIGN KEY (rts_taskid) REFERENCES stm_task(tas_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_sty_gi ADD CONSTRAINT stm_sgi_fk_geo FOREIGN KEY (sgi_giid) REFERENCES stm_geoinfo(geo_id);
+              @end
+              ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_con FOREIGN KEY (tas_connid) REFERENCES stm_connect(con_id);
+              @end
+              ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_geo FOREIGN KEY (tas_giid) REFERENCES stm_geoinfo(geo_id);
+              @end
+              ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_gts FOREIGN KEY (tas_gtaskid) REFERENCES stm_grp_tsk(gts_id);
+              @end
+              ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_ser FOREIGN KEY (tas_serid) REFERENCES stm_service(ser_id);
+              @end
+              ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_tty FOREIGN KEY (tas_ttaskid) REFERENCES stm_tsk_typ(tty_id);
+              @end
+              ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_tui FOREIGN KEY (tas_tuiid) REFERENCES stm_tsk_ui(tui_id);
+              @end
+              ALTER TABLE stm_taskrel ADD CONSTRAINT stm_tar_fk_tas FOREIGN KEY (tar_taskid) REFERENCES stm_task(tas_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_taskrel ADD CONSTRAINT stm_tar_fk_tas_rel FOREIGN KEY (tar_taskrelid) REFERENCES stm_task(tas_id);
+              @end
+              ALTER TABLE stm_territory ADD CONSTRAINT stm_ter_fk_gtt FOREIGN KEY (ter_gtypid) REFERENCES stm_gter_typ(gtt_id);
+              @end
+              ALTER TABLE stm_territory ADD CONSTRAINT stm_ter_fk_tet FOREIGN KEY (ter_typid) REFERENCES stm_ter_typ(tet_id);
+              @end
+              ALTER TABLE stm_translation ADD CONSTRAINT stm_tra_fk_lan FOREIGN KEY (tra_lanid) REFERENCES stm_language(lan_id);
+              @end
+              ALTER TABLE stm_tree ADD CONSTRAINT stm_tre_fk_use FOREIGN KEY (tre_userid) REFERENCES stm_user(use_id);
+              @end
+              ALTER TABLE stm_tree_nod ADD CONSTRAINT stm_tno_fk_geo FOREIGN KEY (tno_giid) REFERENCES stm_geoinfo(geo_id);
+              @end
+              ALTER TABLE stm_tree_nod ADD CONSTRAINT stm_tno_fk_tno FOREIGN KEY (tno_parentid) REFERENCES stm_tree_nod(tno_id);
+              @end
+              ALTER TABLE stm_tree_nod ADD CONSTRAINT stm_tno_fk_tas FOREIGN KEY (tno_taskid) REFERENCES stm_task(tas_id);
+              @end
+              ALTER TABLE stm_tree_nod ADD CONSTRAINT stm_tno_fk_tre FOREIGN KEY (tno_treeid) REFERENCES stm_tree(tre_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_tree_rol ADD CONSTRAINT stm_tro_fk_rol FOREIGN KEY (tro_roleid) REFERENCES stm_role(rol_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_tree_rol ADD CONSTRAINT stm_tro_fk_tre FOREIGN KEY (tro_treeid) REFERENCES stm_tree(tre_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_tsk_typ ADD CONSTRAINT stm_tty_fk_tty FOREIGN KEY (tty_parentid) REFERENCES stm_tsk_typ(tty_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_usr_conf ADD CONSTRAINT stm_uco_fk_rol FOREIGN KEY (uco_roleid) REFERENCES stm_role(rol_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_usr_conf ADD CONSTRAINT stm_uco_fk_ter FOREIGN KEY (uco_terid) REFERENCES stm_territory(ter_id) ON DELETE CASCADE;
+              @end
+              ALTER TABLE stm_usr_conf ADD CONSTRAINT stm_uco_fk_usu FOREIGN KEY (uco_userid) REFERENCES stm_user(use_id) ON DELETE CASCADE;
+              @end
+              COMMENT ON COLUMN stm_territory.ter_description IS NULL;
+              @end
+              COMMENT ON COLUMN stm_tree_nod.tno_mapping IS NULL;
+              @end
+  - changeSet:
+      id: 1.2.2-built-in-rows-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '1.2.2-not-a-release-row' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: false
+            sql: |
+              UPDATE STM_TSK_TYP SET TTY_NAME = 'basic' WHERE TTY_ID = 1 AND TTY_NAME = 'básica'
+                AND NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_NAME = 'basic');
+              UPDATE STM_TSK_TYP SET TTY_NAME = 'query' WHERE TTY_ID = 5 AND TTY_NAME = 'consulta'
+                AND NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_NAME = 'query');
+              UPDATE STM_TSK_TYP SET TTY_NAME = 'moreInfo' WHERE TTY_ID = 6 AND TTY_NAME = 'mas info'
+                AND NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_NAME = 'moreInfo');
+              INSERT INTO STM_TSK_TYP (TTY_ID, TTY_NAME, TTY_TITLE, TTY_ENABLED, TTY_ORDER)
+              SELECT 0, 'edit', 'Edit', TRUE, 3
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_ID = 0 OR TTY_NAME = 'edit');
+  - changeSet:
+      id: 1.2.2-changelog-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '1.2.2-not-a-release-row' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: false
+            sql: |
+              UPDATE databasechangelog SET id = 'before-1.2.2-' || id, comments = 'renamed by releases/1.2.2.yaml'
+              WHERE author = 'sitmun' AND id NOT LIKE '1.%' AND id NOT LIKE 'before-1.2.2-%';
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '1', 'sitmun', 'changelog/01_schema.postgresql.sql', CURRENT_TIMESTAMP, MAX(orderexecuted) + 1, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '2', 'sitmun', 'changelog/02_codelists.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 2, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '3', 'sitmun', 'changelog/03_task_types.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 3, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '4', 'sitmun', 'changelog/04_seed_data.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 4, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '5', 'sitmun', 'changelog/05_translations.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 5, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '6', 'sitmun', 'changelog/06_params.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 6, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '7', 'sitmun', 'changelog/07_sequences.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 7, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+  - changeSet:
+      id: 1.2.2-preflight-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      validCheckSum: ANY
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '1.2.2-not-a-release-row' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              DECLARE
+                confirmed VARCHAR2(250) := TRIM('${upgrade.defaultLanguage}');
+                stored VARCHAR2(250);
+                known NUMBER;
+                shared_styles VARCHAR2(4000);
+                found NUMBER;
+                problems VARCHAR2(4000);
+                PROCEDURE note(tab VARCHAR2, col VARCHAR2, filter VARCHAR2, what VARCHAR2) IS
+                BEGIN
+                  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ' || tab || ' WHERE ' || filter INTO found;
+                  IF found > 0 AND NVL(LENGTH(problems), 0) < 3800 THEN
+                    problems := problems || ' ' || tab || '.' || col || ' (' || found || ' ' || what || ')';
+                  END IF;
+                END;
+              BEGIN
+                BEGIN
+                  SELECT cnf_value INTO stored FROM stm_conf WHERE cnf_name = 'language.default';
+                EXCEPTION
+                  WHEN NO_DATA_FOUND THEN
+                    stored := NULL;
+                END;
+                IF confirmed IS NULL THEN
+                  RAISE_APPLICATION_ERROR(-20003, 'set SITMUN_UPGRADE_DEFAULT_LANGUAGE to the language the database text is written in, and set STM_CONF language.default to the same value');
+                END IF;
+                IF stored IS NULL THEN
+                  RAISE_APPLICATION_ERROR(-20003, 'STM_CONF language.default is missing and SITMUN_UPGRADE_DEFAULT_LANGUAGE is ' || confirmed || '; set STM_CONF language.default to that value');
+                END IF;
+                IF stored <> confirmed THEN
+                  RAISE_APPLICATION_ERROR(-20003, 'SITMUN_UPGRADE_DEFAULT_LANGUAGE is ' || confirmed || ' but STM_CONF language.default is ' || stored || '; fix STM_CONF or the variable');
+                END IF;
+                SELECT COUNT(*) INTO known FROM stm_language WHERE lan_shortname = confirmed;
+                IF known = 0 THEN
+                  RAISE_APPLICATION_ERROR(-20003, 'SITMUN_UPGRADE_DEFAULT_LANGUAGE ' || confirmed || ' is not in STM_LANGUAGE; fix STM_CONF or the variable');
+                END IF;
+                SELECT LISTAGG(geo_id, ', ') WITHIN GROUP (ORDER BY geo_id) INTO shared_styles FROM stm_geoinfo WHERE geo_styid IN (SELECT geo_styid FROM stm_geoinfo WHERE geo_styid IS NOT NULL GROUP BY geo_styid HAVING COUNT(*) > 1);
+                IF shared_styles IS NOT NULL THEN
+                  RAISE_APPLICATION_ERROR(-20002, 'shared geo_styid on cartography ids ' || shared_styles);
+                END IF;
+                note('stm_app', 'app_created', 'app_created IS NULL', 'empty');
+                note('stm_app_bckg', 'abc_appid', 'abc_appid IS NULL', 'empty');
+                note('stm_app_bckg', 'abc_backid', 'abc_backid IS NULL', 'empty');
+                note('stm_app_ter', 'ate_appid', 'ate_appid IS NULL', 'empty');
+                note('stm_app_ter', 'ate_terid', 'ate_terid IS NULL', 'empty');
+                note('stm_avail_tsk', 'ats_taskid', 'ats_taskid IS NULL', 'empty');
+                note('stm_avail_tsk', 'ats_terid', 'ats_terid IS NULL', 'empty');
+                note('stm_backgrd', 'bac_name', 'bac_name IS NULL', 'empty');
+                note('stm_codelist', 'cod_default', 'cod_default IS NULL', 'empty');
+                note('stm_codelist', 'cod_list', 'cod_list IS NULL', 'empty');
+                note('stm_codelist', 'cod_system', 'cod_system IS NULL', 'empty');
+                note('stm_codelist', 'cod_value', 'cod_value IS NULL', 'empty');
+                note('stm_comment', 'com_coord_x', 'com_coord_x IS NULL', 'empty');
+                note('stm_comment', 'com_coord_y', 'com_coord_y IS NULL', 'empty');
+                note('stm_conf', 'cnf_name', 'cnf_name IS NULL', 'empty');
+                note('stm_connect', 'con_driver', 'con_driver IS NULL', 'empty');
+                note('stm_connect', 'con_name', 'con_name IS NULL', 'empty');
+                note('stm_fil_gi', 'fgi_giid', 'fgi_giid IS NULL', 'empty');
+                note('stm_fil_gi', 'fgi_name', 'fgi_name IS NULL', 'empty');
+                note('stm_fil_gi', 'fgi_required', 'fgi_required IS NULL', 'empty');
+                note('stm_fil_gi', 'fgi_type', 'fgi_type IS NULL', 'empty');
+                note('stm_geoinfo', 'geo_blocked', 'geo_blocked IS NULL', 'empty');
+                note('stm_geoinfo', 'geo_layers', 'geo_layers IS NULL', 'empty');
+                note('stm_geoinfo', 'geo_name', 'geo_name IS NULL', 'empty');
+                note('stm_geoinfo', 'geo_queryabl', 'geo_queryabl IS NULL', 'empty');
+                note('stm_geoinfo', 'geo_queryact', 'geo_queryact IS NULL', 'empty');
+                note('stm_grp_gi', 'ggi_name', 'ggi_name IS NULL', 'empty');
+                note('stm_grp_tsk', 'gts_name', 'gts_name IS NULL', 'empty');
+                note('stm_gter_typ', 'gtt_name', 'gtt_name IS NULL', 'empty');
+                note('stm_language', 'lan_name', 'lan_name IS NULL', 'empty');
+                note('stm_language', 'lan_shortname', 'lan_shortname IS NULL', 'empty');
+                note('stm_par_app', 'pap_name', 'pap_name IS NULL', 'empty');
+                note('stm_par_app', 'pap_type', 'pap_type IS NULL', 'empty');
+                note('stm_par_app', 'pap_value', 'pap_value IS NULL', 'empty');
+                note('stm_par_gi', 'pgi_giid', 'pgi_giid IS NULL', 'empty');
+                note('stm_par_gi', 'pgi_name', 'pgi_name IS NULL', 'empty');
+                note('stm_par_gi', 'pgi_type', 'pgi_type IS NULL', 'empty');
+                note('stm_par_gi', 'pgi_value', 'pgi_value IS NULL', 'empty');
+                note('stm_par_ser', 'pse_name', 'pse_name IS NULL', 'empty');
+                note('stm_par_ser', 'pse_serid', 'pse_serid IS NULL', 'empty');
+                note('stm_par_ser', 'pse_type', 'pse_type IS NULL', 'empty');
+                note('stm_par_sgi', 'psg_giid', 'psg_giid IS NULL', 'empty');
+                note('stm_par_sgi', 'psg_name', 'psg_name IS NULL', 'empty');
+                note('stm_par_sgi', 'psg_type', 'psg_type IS NULL', 'empty');
+                note('stm_par_sgi', 'psg_value', 'psg_value IS NULL', 'empty');
+                note('stm_post', 'pos_terid', 'pos_terid IS NULL', 'empty');
+                note('stm_post', 'pos_userid', 'pos_userid IS NULL', 'empty');
+                note('stm_role', 'rol_name', 'rol_name IS NULL', 'empty');
+                note('stm_service', 'ser_blocked', 'ser_blocked IS NULL', 'empty');
+                note('stm_service', 'ser_name', 'ser_name IS NULL', 'empty');
+                note('stm_service', 'ser_protocol', 'ser_protocol IS NULL', 'empty');
+                note('stm_service', 'ser_url', 'ser_url IS NULL', 'empty');
+                note('stm_sty_gi', 'sgi_name', 'sgi_name IS NULL', 'empty');
+                note('stm_task', 'tas_name', 'tas_name IS NULL', 'empty');
+                note('stm_taskrel', 'tar_taskid', 'tar_taskid IS NULL', 'empty');
+                note('stm_taskrel', 'tar_taskrelid', 'tar_taskrelid IS NULL', 'empty');
+                note('stm_taskrel', 'tar_type', 'tar_type IS NULL', 'empty');
+                note('stm_ter_typ', 'tet_name', 'tet_name IS NULL', 'empty');
+                note('stm_territory', 'ter_blocked', 'ter_blocked IS NULL', 'empty');
+                note('stm_territory', 'ter_codter', 'ter_codter IS NULL', 'empty');
+                note('stm_territory', 'ter_name', 'ter_name IS NULL', 'empty');
+                note('stm_translation', 'tra_column', 'tra_column IS NULL', 'empty');
+                note('stm_translation', 'tra_eleid', 'tra_eleid IS NULL', 'empty');
+                note('stm_translation', 'tra_lanid', 'tra_lanid IS NULL', 'empty');
+                note('stm_translation', 'tra_name', 'tra_name IS NULL', 'empty');
+                note('stm_tree', 'tre_name', 'tre_name IS NULL', 'empty');
+                note('stm_tree_nod', 'tno_name', 'tno_name IS NULL', 'empty');
+                note('stm_tree_nod', 'tno_treeid', 'tno_treeid IS NULL', 'empty');
+                note('stm_tsk_typ', 'tty_enabled', 'tty_enabled IS NULL', 'empty');
+                note('stm_tsk_ui', 'tui_name', 'tui_name IS NULL', 'empty');
+                note('stm_user', 'use_adm', 'use_adm IS NULL', 'empty');
+                note('stm_user', 'use_blocked', 'use_blocked IS NULL', 'empty');
+                note('stm_usr_conf', 'uco_roleid', 'uco_roleid IS NULL', 'empty');
+                note('stm_usr_conf', 'uco_rolem', 'uco_rolem IS NULL', 'empty');
+                note('stm_usr_conf', 'uco_terid', 'uco_terid IS NULL', 'empty');
+                note('stm_usr_conf', 'uco_userid', 'uco_userid IS NULL', 'empty');
+                IF problems IS NOT NULL THEN
+                  RAISE_APPLICATION_ERROR(-20005, 'upgrade from 1.2.1 or earlier: fix these columns first:' || problems);
+                END IF;
+              END;
+  - changeSet:
+      id: 1.2.2-22-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '22' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Add relationship between layer 4109 and territory 4
+              INSERT INTO STM_AVAIL_GI (AGI_ID, AGI_GIID, AGI_TERID) VALUES (80, 4109, 4);
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = 81 WHERE SEQ_NAME = 'AGI_ID';
+  - changeSet:
+      id: 1.2.2-23-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '23' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              DROP TABLE STM_TOKEN_USER;
+
+              CREATE TABLE STM_TOKEN_USER
+              (
+                USER_TOKEN_ID NUMBER(10, 0) NOT NULL,
+                USER_ID       NUMBER(10, 0) NOT NULL,
+                CODE_OTP      VARCHAR2(150) NOT NULL,
+                EXPIRE_AT     TIMESTAMP(6),
+                ATTEMPT_COUNTER NUMBER(10, 0) NOT NULL,
+                ACTIVE BOOLEAN NOT NULL,
+                PRIMARY KEY (USER_TOKEN_ID)
+              );
+
+              ALTER TABLE STM_TOKEN_USER
+                ADD CONSTRAINT STM_TUS_UK UNIQUE (USER_ID);
+
+              ALTER TABLE STM_USER
+                ADD USE_LAST_PASSWORD_CHANGE TIMESTAMP(6);
+  - changeSet:
+      id: 1.2.2-24-1-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '24-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              ALTER TABLE STM_TSK_UI MODIFY TUI_NAME VARCHAR2(50 CHAR);
+  - changeSet:
+      id: 1.2.2-24-2-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '24-2' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Update STM_TASK table with human-readable control names
+              UPDATE STM_TASK SET TAS_NAME = 'Map Attribution (API SITNA)' WHERE TAS_ID = 1;
+              UPDATE STM_TASK SET TAS_NAME = 'Basemap Selector (API SITNA)' WHERE TAS_ID = 2;
+              UPDATE STM_TASK SET TAS_NAME = 'Map Click (API SITNA)' WHERE TAS_ID = 3;
+              UPDATE STM_TASK SET TAS_NAME = 'Coordinates Display (API SITNA)' WHERE TAS_ID = 4;
+              UPDATE STM_TASK SET TAS_NAME = 'Data Loader (API SITNA)' WHERE TAS_ID = 5;
+              UPDATE STM_TASK SET TAS_NAME = 'Download Data (API SITNA)' WHERE TAS_ID = 6;
+              UPDATE STM_TASK SET TAS_NAME = 'Draw, Measure and Modify (SILME extension)' WHERE TAS_ID = 7;
+              UPDATE STM_TASK SET TAS_NAME = 'Feature Information (SILME extension)' WHERE TAS_ID = 8;
+              UPDATE STM_TASK SET TAS_NAME = 'Full Screen Mode (API SITNA)' WHERE TAS_ID = 9;
+              UPDATE STM_TASK SET TAS_NAME = 'Geolocation and GPS Tracking (API SITNA)' WHERE TAS_ID = 10;
+              UPDATE STM_TASK SET TAS_NAME = 'Layer Catalog (SILME extension)' WHERE TAS_ID = 11;
+              UPDATE STM_TASK SET TAS_NAME = 'Map Legend (API SITNA)' WHERE TAS_ID = 12;
+              UPDATE STM_TASK SET TAS_NAME = 'Loading Indicator (API SITNA)' WHERE TAS_ID = 13;
+              UPDATE STM_TASK SET TAS_NAME = 'Measure Distance and Area (API SITNA)' WHERE TAS_ID = 14;
+              UPDATE STM_TASK SET TAS_NAME = 'Multi Feature Information (API SITNA)' WHERE TAS_ID = 15;
+              UPDATE STM_TASK SET TAS_NAME = 'Navigation Bar (API SITNA)' WHERE TAS_ID = 16;
+              UPDATE STM_TASK SET TAS_NAME = 'Offline Map Maker (API SITNA)' WHERE TAS_ID = 17;
+              UPDATE STM_TASK SET TAS_NAME = 'Overview Map (API SITNA)' WHERE TAS_ID = 18;
+              UPDATE STM_TASK SET TAS_NAME = 'Popup Window (SILME patch)' WHERE TAS_ID = 19;
+              UPDATE STM_TASK SET TAS_NAME = 'Print Map (API SITNA)' WHERE TAS_ID = 20;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Display (API SITNA)' WHERE TAS_ID = 21;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Bar (API SITNA)' WHERE TAS_ID = 22;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Selector (API SITNA)' WHERE TAS_ID = 23;
+              UPDATE STM_TASK SET TAS_NAME = 'Search (SILME extension)' WHERE TAS_ID = 24;
+              UPDATE STM_TASK SET TAS_NAME = 'Share Map (API SITNA)' WHERE TAS_ID = 25;
+              UPDATE STM_TASK SET TAS_NAME = 'Street View (SILME extension)' WHERE TAS_ID = 26;
+              UPDATE STM_TASK SET TAS_NAME = '3D View (API SITNA)' WHERE TAS_ID = 27;
+              UPDATE STM_TASK SET TAS_NAME = 'Table of Contents (API SITNA)' WHERE TAS_ID = 28;
+              UPDATE STM_TASK SET TAS_NAME = 'WFS Feature Editor (API SITNA)' WHERE TAS_ID = 29;
+              UPDATE STM_TASK SET TAS_NAME = 'WFS Layer Query (API SITNA)' WHERE TAS_ID = 30;
+              UPDATE STM_TASK SET TAS_NAME = 'Work Layer Manager (SILME extension)' WHERE TAS_ID = 31;
+              UPDATE STM_TASK SET TAS_NAME = 'Welcome Panel (API SITNA)' WHERE TAS_ID = 32;
+              UPDATE STM_TASK SET TAS_NAME = 'Help Panel (API SITNA)' WHERE TAS_ID = 33;
+
+              -- Update STM_TSK_UI table: update control names to SILME extensions/patches
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.basemapSelector' WHERE TUI_ID = 2;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.drawMeasureModify.silme.extension' WHERE TUI_ID = 7;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.featureInfo.silme.extension' WHERE TUI_ID = 8;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.layerCatalog.silme.extension' WHERE TUI_ID = 11;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.popup.silme.patch' WHERE TUI_ID = 19;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.search.silme.extension' WHERE TUI_ID = 24;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.streetView.silme.extension' WHERE TUI_ID = 26;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.workLayerManager.silme.extension' WHERE TUI_ID = 31;
+
+              -- Insert new entry for Basemap Selector (SILME extension)
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER) VALUES (34, 'sitna.basemapSelector.silme.extension', 'basemapSelector', 34);
+              INSERT INTO STM_TASK (TAS_ID, TAS_NAME, TAS_SERID, TAS_GTASKID, TAS_TTASKID, TAS_TUIID, TAS_CREATED, TAS_CONNID, TAS_GIID, TAS_PARAMS) VALUES (34, 'Basemap Selector (SILME extension)', NULL, 1, 1, 34, NULL, NULL, NULL, NULL);
+
+              -- Update sequences for TAS_ID and TUI_ID
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TAS_ID), 0) + 1 FROM STM_TASK) WHERE SEQ_NAME = 'TAS_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TUI_ID), 0) + 1 FROM STM_TSK_UI) WHERE SEQ_NAME = 'TUI_ID';
+  - changeSet:
+      id: 1.2.2-25-1-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Replace SILME extension controls with standard SITNA controls
+              -- This changelog creates new standard controls (tasks 35, 36) and replaces references
+              -- to SILME extension controls (tasks 11, 31) in all related tables.
+              -- Note: Tasks 11 and 31 remain in the database but are replaced in all references.
+
+              -- Add standard sitna.layerCatalog control (uses virtual WMS capabilities)
+              -- This is separate from the SILME extension version (TUI_ID = 11, TAS_ID = 11)
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER, TUI_TYPE)
+              VALUES (35, 'sitna.layerCatalog', 'layerCatalog (standard with virtual WMS)', 35, NULL);
+
+              -- Add corresponding task
+              INSERT INTO STM_TASK (TAS_ID, TAS_NAME, TAS_SERID, TAS_GTASKID, TAS_TTASKID, TAS_TUIID, TAS_CREATED, TAS_CONNID, TAS_GIID, TAS_PARAMS)
+              VALUES (35, 'Layer Catalog (API SITNA with virtual WMS)', NULL, 1, 1, 35, NULL, NULL, NULL, NULL);
+
+              -- Add standard sitna.workLayerManager control (native SITNA control)
+              -- This is separate from the SILME extension version (TUI_ID = 31, TAS_ID = 31)
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER, TUI_TYPE)
+              VALUES (36, 'sitna.workLayerManager', 'workLayerManager (standard native control)', 36, NULL);
+
+              -- Add corresponding task
+              INSERT INTO STM_TASK (TAS_ID, TAS_NAME, TAS_SERID, TAS_GTASKID, TAS_TTASKID, TAS_TUIID, TAS_CREATED, TAS_CONNID, TAS_GIID, TAS_PARAMS)
+              VALUES (36, 'Work Layer Manager (API SITNA)', NULL, 1, 1, 36, NULL, NULL, NULL, NULL);
+
+              -- Replace SILME layerCatalog (task ID 11) with native layerCatalog (task ID 35) in available tasks
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 35 WHERE ATS_TASKID = 11;
+
+              -- Replace SILME workLayerManager (task ID 31) with native workLayerManager (task ID 36) in available tasks
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 36 WHERE ATS_TASKID = 31;
+
+              -- Replace SILME layerCatalog (task ID 11) with native layerCatalog (task ID 35) in role tasks
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 35 WHERE RTS_TASKID = 11;
+
+              -- Replace SILME workLayerManager (task ID 31) with native workLayerManager (task ID 36) in role tasks
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 36 WHERE RTS_TASKID = 31;
+
+              -- Replace SILME layerCatalog (task ID 11) with native layerCatalog (task ID 35) in tree nodes
+              -- Note: Initial data has NULL values, but this ensures production databases are migrated
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 35 WHERE TNO_TASKID = 11;
+
+              -- Replace SILME workLayerManager (task ID 31) with native workLayerManager (task ID 36) in tree nodes
+              -- Note: Initial data has NULL values, but this ensures production databases are migrated
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 36 WHERE TNO_TASKID = 31;
+
+              -- Replace SILME layerCatalog (task ID 11) with native layerCatalog (task ID 35) in task relationships
+              -- Note: No initial data exists, but this ensures production databases are migrated
+              UPDATE STM_TASKREL SET TAR_TASKID = 35 WHERE TAR_TASKID = 11;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 35 WHERE TAR_TASKRELID = 11;
+
+              -- Replace SILME workLayerManager (task ID 31) with native workLayerManager (task ID 36) in task relationships
+              -- Note: No initial data exists, but this ensures production databases are migrated
+              UPDATE STM_TASKREL SET TAR_TASKID = 36 WHERE TAR_TASKID = 31;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 36 WHERE TAR_TASKRELID = 31;
+
+              -- Update sequences
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TAS_ID), 0) + 1 FROM STM_TASK) WHERE SEQ_NAME = 'TAS_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TUI_ID), 0) + 1 FROM STM_TSK_UI) WHERE SEQ_NAME = 'TUI_ID';
+  - changeSet:
+      id: 1.2.2-25-2-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-2' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Restrict tasks for application 12 and territory 4
+              -- Ensure only the specified tasks are available for this application-territory combination
+
+              -- Remove unauthorized task-role associations for application 12
+              -- Delete task-role associations for tasks NOT in the allowed list
+              DELETE FROM STM_ROL_TSK
+              WHERE RTS_ROLEID IN (
+                SELECT ARO_ROLEID FROM STM_APP_ROL WHERE ARO_APPID = 12
+              )
+              AND RTS_TASKID NOT IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 16, 18, 19, 20, 22, 24, 25, 26, 27, 35, 36, 32281, 32282, 32283, 32285, 32286, 32287);
+
+              -- Ensure allowed tasks are associated with application 12 roles
+              -- Insert task-role associations for allowed tasks with application 12 roles (only if they don't exist)
+  - changeSet:
+      id: 1.2.2-25-3-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-3' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_ROL_TSK (RTS_ROLEID, RTS_TASKID)
+              SELECT DISTINCT aro.ARO_ROLEID, allowed_tasks.task_id
+              FROM STM_APP_ROL aro
+              CROSS JOIN (
+                SELECT 1 AS task_id FROM DUAL UNION ALL SELECT 2 FROM DUAL UNION ALL SELECT 3 FROM DUAL UNION ALL SELECT 4 FROM DUAL UNION ALL SELECT 5 FROM DUAL UNION ALL
+                SELECT 6 FROM DUAL UNION ALL SELECT 7 FROM DUAL UNION ALL SELECT 8 FROM DUAL UNION ALL SELECT 9 FROM DUAL UNION ALL SELECT 10 FROM DUAL UNION ALL
+                SELECT 12 FROM DUAL UNION ALL SELECT 13 FROM DUAL UNION ALL SELECT 14 FROM DUAL UNION ALL SELECT 16 FROM DUAL UNION ALL SELECT 18 FROM DUAL UNION ALL
+                SELECT 19 FROM DUAL UNION ALL SELECT 20 FROM DUAL UNION ALL SELECT 22 FROM DUAL UNION ALL SELECT 24 FROM DUAL UNION ALL SELECT 25 FROM DUAL UNION ALL
+                SELECT 26 FROM DUAL UNION ALL SELECT 27 FROM DUAL UNION ALL SELECT 35 FROM DUAL UNION ALL SELECT 36 FROM DUAL UNION ALL
+                SELECT 32281 FROM DUAL UNION ALL SELECT 32282 FROM DUAL UNION ALL SELECT 32283 FROM DUAL UNION ALL SELECT 32285 FROM DUAL UNION ALL
+                SELECT 32286 FROM DUAL UNION ALL SELECT 32287 FROM DUAL
+              ) allowed_tasks
+              WHERE aro.ARO_APPID = 12
+              AND NOT EXISTS (
+                SELECT 1 FROM STM_ROL_TSK rts
+                WHERE rts.RTS_ROLEID = aro.ARO_ROLEID
+                AND rts.RTS_TASKID = allowed_tasks.task_id
+              );
+  - changeSet:
+      id: 1.2.2-25-4-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-4' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              DELETE FROM STM_AVAIL_TSK
+              WHERE ATS_TERID = 4
+              AND ATS_TASKID NOT IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 16, 18, 19, 20, 22, 24, 25, 26, 27, 35, 36, 32281, 32282, 32283, 32285, 32286, 32287);
+
+              -- Ensure allowed tasks are available to territory 4
+              -- Insert task availabilities for allowed tasks that don't already exist
+  - changeSet:
+      id: 1.2.2-25-5-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-5' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              INSERT INTO STM_AVAIL_TSK (ATS_ID, ATS_TERID, ATS_TASKID, ATS_CREATED)
+              WITH base_id AS (SELECT COALESCE(MAX(ATS_ID), 0) AS base FROM STM_AVAIL_TSK),
+              allowed_tasks AS (
+                SELECT task_id, ROW_NUMBER() OVER (ORDER BY task_id) AS rn
+                FROM (
+                  SELECT 1 AS task_id FROM DUAL UNION ALL SELECT 2 FROM DUAL UNION ALL SELECT 3 FROM DUAL UNION ALL SELECT 4 FROM DUAL UNION ALL SELECT 5 FROM DUAL UNION ALL
+                  SELECT 6 FROM DUAL UNION ALL SELECT 7 FROM DUAL UNION ALL SELECT 8 FROM DUAL UNION ALL SELECT 9 FROM DUAL UNION ALL SELECT 10 FROM DUAL UNION ALL
+                  SELECT 12 FROM DUAL UNION ALL SELECT 13 FROM DUAL UNION ALL SELECT 14 FROM DUAL UNION ALL SELECT 16 FROM DUAL UNION ALL SELECT 18 FROM DUAL UNION ALL
+                  SELECT 19 FROM DUAL UNION ALL SELECT 20 FROM DUAL UNION ALL SELECT 22 FROM DUAL UNION ALL SELECT 24 FROM DUAL UNION ALL SELECT 25 FROM DUAL UNION ALL
+                  SELECT 26 FROM DUAL UNION ALL SELECT 27 FROM DUAL UNION ALL SELECT 35 FROM DUAL UNION ALL SELECT 36 FROM DUAL UNION ALL
+                  SELECT 32281 FROM DUAL UNION ALL SELECT 32282 FROM DUAL UNION ALL SELECT 32283 FROM DUAL UNION ALL SELECT 32285 FROM DUAL UNION ALL
+                  SELECT 32286 FROM DUAL UNION ALL SELECT 32287 FROM DUAL
+                )
+                WHERE NOT EXISTS (SELECT 1 FROM STM_AVAIL_TSK WHERE ATS_TERID = 4 AND ATS_TASKID = task_id)
+              )
+              SELECT base_id.base + allowed_tasks.rn, 4, allowed_tasks.task_id, CURRENT_TIMESTAMP
+              FROM allowed_tasks, base_id;
+  - changeSet:
+      id: 1.2.2-25-6-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-6' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(ATS_ID), 0) + 1 FROM STM_AVAIL_TSK) WHERE SEQ_NAME = 'ATS_ID';
+  - changeSet:
+      id: 1.2.2-25-7-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '25-7' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              ALTER TABLE STM_TOKEN_USER MODIFY ACTIVE NUMBER(5,0);
+  - changeSet:
+      id: 1.2.2-26-1-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '26-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Normalize task names to standard SITNA wording
+              UPDATE STM_TASK SET TAS_NAME = 'Draw, Measure and Modify (API SITNA)' WHERE TAS_ID = 7;
+              UPDATE STM_TASK SET TAS_NAME = 'Feature Information (API SITNA)' WHERE TAS_ID = 8;
+              UPDATE STM_TASK SET TAS_NAME = 'Layer Catalog (API SITNA)' WHERE TAS_ID = 11;
+              UPDATE STM_TASK SET TAS_NAME = 'Popup Window (API SITNA)' WHERE TAS_ID = 19;
+              UPDATE STM_TASK SET TAS_NAME = 'Search (API SITNA)' WHERE TAS_ID = 24;
+              UPDATE STM_TASK SET TAS_NAME = 'Street View (API SITNA)' WHERE TAS_ID = 26;
+              UPDATE STM_TASK SET TAS_NAME = 'Work Layer Manager (API SITNA)' WHERE TAS_ID = 31;
+              UPDATE STM_TASK SET TAS_NAME = 'Basemap Selector (API SITNA)' WHERE TAS_ID = 34;
+  - changeSet:
+      id: 1.2.2-27-1-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '27-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Revert SILME-specific UI control names to standard SITNA names
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.basemapSelector' WHERE TUI_ID = 2;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.drawMeasureModify' WHERE TUI_ID = 7;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.featureInfo' WHERE TUI_ID = 8;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.layerCatalog' WHERE TUI_ID = 11;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.popup' WHERE TUI_ID = 19;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.search' WHERE TUI_ID = 24;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.streetView' WHERE TUI_ID = 26;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.workLayerManager' WHERE TUI_ID = 31;
+
+              -- Merge duplicate controls to canonical task IDs
+              -- layerCatalog: 11 -> 35
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 35 WHERE ATS_TASKID = 11;
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 35 WHERE RTS_TASKID = 11;
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 35 WHERE TNO_TASKID = 11;
+              UPDATE STM_TASKREL SET TAR_TASKID = 35 WHERE TAR_TASKID = 11;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 35 WHERE TAR_TASKRELID = 11;
+              UPDATE STM_LOG SET LOG_TASKID = 35 WHERE LOG_TASKID = 11;
+
+              -- workLayerManager: 31 -> 36
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 36 WHERE ATS_TASKID = 31;
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 36 WHERE RTS_TASKID = 31;
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 36 WHERE TNO_TASKID = 31;
+              UPDATE STM_TASKREL SET TAR_TASKID = 36 WHERE TAR_TASKID = 31;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 36 WHERE TAR_TASKRELID = 31;
+              UPDATE STM_LOG SET LOG_TASKID = 36 WHERE LOG_TASKID = 31;
+
+              -- basemapSelector SILME: 34 -> 2
+              UPDATE STM_AVAIL_TSK SET ATS_TASKID = 2 WHERE ATS_TASKID = 34;
+              UPDATE STM_ROL_TSK SET RTS_TASKID = 2 WHERE RTS_TASKID = 34;
+              UPDATE STM_TREE_NOD SET TNO_TASKID = 2 WHERE TNO_TASKID = 34;
+              UPDATE STM_TASKREL SET TAR_TASKID = 2 WHERE TAR_TASKID = 34;
+              UPDATE STM_TASKREL SET TAR_TASKRELID = 2 WHERE TAR_TASKRELID = 34;
+              UPDATE STM_LOG SET LOG_TASKID = 2 WHERE LOG_TASKID = 34;
+
+              -- Remove unsupported controls
+              DELETE FROM STM_AVAIL_TSK WHERE ATS_TASKID IN (28, 32, 33);
+              DELETE FROM STM_ROL_TSK WHERE RTS_TASKID IN (28, 32, 33);
+              UPDATE STM_TREE_NOD SET TNO_TASKID = NULL WHERE TNO_TASKID IN (28, 32, 33);
+              DELETE FROM STM_TASKREL WHERE TAR_TASKID IN (28, 32, 33) OR TAR_TASKRELID IN (28, 32, 33);
+              UPDATE STM_LOG SET LOG_TASKID = NULL WHERE LOG_TASKID IN (28, 32, 33);
+
+              -- Remove duplicate and unsupported tasks
+              DELETE FROM STM_TASK WHERE TAS_ID IN (11, 31, 34, 28, 32, 33);
+
+              -- Remove duplicate and unsupported UI controls
+              DELETE FROM STM_TSK_UI WHERE TUI_ID IN (11, 31, 34, 28, 32, 33);
+
+              -- Update sequences after cleanup
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TAS_ID), 0) + 1 FROM STM_TASK) WHERE SEQ_NAME = 'TAS_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(TUI_ID), 0) + 1 FROM STM_TSK_UI) WHERE SEQ_NAME = 'TUI_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = (SELECT COALESCE(MAX(ATS_ID), 0) + 1 FROM STM_AVAIL_TSK) WHERE SEQ_NAME = 'ATS_ID';
+  - changeSet:
+      id: 1.2.2-28-1-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '28-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Update search placename parameters to new schema
+              UPDATE STM_TASK
+              SET TAS_PARAMS = '{"parameters":[{"name":"placename","type":"object","value":"{\"url\":\"https://ide.cime.es/geoserver2/base_referencia/wfs\",\"featurePrefix\":\"base_referencia\",\"featureType\":[\"re007top_nomenclator_aux\"],\"geometryName\":\"the_geom\",\"dataIdProperty\":[\"gid\"],\"queryProperties\":{\"firstQueryWord\":[\"nom\",\"dstipus\",\"dsmun\",\"cerca\"]},\"suggestionListHeader\":{\"labelKey\":\"search.list.placename\",\"colorSource\":\"strokeColor\"},\"outputProperties\":[\"nom\",\"dstipus\",\"dsmun\",\"gid\"],\"suggestionTemplate\":\"{0} ({1}) - {2}\",\"outputFormat\":\"JSON\",\"searchWeight\":7,\"styles\":[{\"point\":{\"radius\":0,\"label\":\"nom\",\"fontColor\":\"#CB0000\",\"fontSize\":14,\"labelOutlineColor\":\"#FFFFFF\",\"labelOutlineWidth\":4}}]}"}]}'
+              WHERE TAS_ID = 24;
+  - changeSet:
+      id: 1.2.2-29-1-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '29-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              --
+              -- Align task names with backend-core seed data
+              UPDATE STM_TASK SET TAS_NAME = 'Map Attribution' WHERE TAS_ID = 1;
+              UPDATE STM_TASK SET TAS_NAME = 'Basemap Selector' WHERE TAS_ID = 2;
+              UPDATE STM_TASK SET TAS_NAME = 'Map Click' WHERE TAS_ID = 3;
+              UPDATE STM_TASK SET TAS_NAME = 'Coordinates Display' WHERE TAS_ID = 4;
+              UPDATE STM_TASK SET TAS_NAME = 'Data Loader' WHERE TAS_ID = 5;
+              UPDATE STM_TASK SET TAS_NAME = 'Download Data' WHERE TAS_ID = 6;
+              UPDATE STM_TASK SET TAS_NAME = 'Draw, Measure and Modify' WHERE TAS_ID = 7;
+              UPDATE STM_TASK SET TAS_NAME = 'Feature Information' WHERE TAS_ID = 8;
+              UPDATE STM_TASK SET TAS_NAME = 'Full Screen Mode' WHERE TAS_ID = 9;
+              UPDATE STM_TASK SET TAS_NAME = 'Geolocation and GPS Tracking' WHERE TAS_ID = 10;
+              UPDATE STM_TASK SET TAS_NAME = 'Layer Catalog' WHERE TAS_ID = 11;
+              UPDATE STM_TASK SET TAS_NAME = 'Map Legend' WHERE TAS_ID = 12;
+              UPDATE STM_TASK SET TAS_NAME = 'Loading Indicator' WHERE TAS_ID = 13;
+              UPDATE STM_TASK SET TAS_NAME = 'Measure Distance and Area' WHERE TAS_ID = 14;
+              UPDATE STM_TASK SET TAS_NAME = 'Multi Feature Information' WHERE TAS_ID = 15;
+              UPDATE STM_TASK SET TAS_NAME = 'Navigation Bar' WHERE TAS_ID = 16;
+              UPDATE STM_TASK SET TAS_NAME = 'Offline Map Maker (disabled by default in viewer)' WHERE TAS_ID = 17;
+              UPDATE STM_TASK SET TAS_NAME = 'Overview Map' WHERE TAS_ID = 18;
+              UPDATE STM_TASK SET TAS_NAME = 'Popup Window' WHERE TAS_ID = 19;
+              UPDATE STM_TASK SET TAS_NAME = 'Print Map' WHERE TAS_ID = 20;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Display' WHERE TAS_ID = 21;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Bar' WHERE TAS_ID = 22;
+              UPDATE STM_TASK SET TAS_NAME = 'Scale Selector' WHERE TAS_ID = 23;
+              UPDATE STM_TASK SET TAS_NAME = 'Search' WHERE TAS_ID = 24;
+              UPDATE STM_TASK SET TAS_NAME = 'Share Map' WHERE TAS_ID = 25;
+              UPDATE STM_TASK SET TAS_NAME = 'Street View' WHERE TAS_ID = 26;
+              UPDATE STM_TASK SET TAS_NAME = '3D View' WHERE TAS_ID = 27;
+              UPDATE STM_TASK SET TAS_NAME = 'WFS Feature Editor (disabled by default in viewer)' WHERE TAS_ID = 29;
+              UPDATE STM_TASK SET TAS_NAME = 'WFS Layer Query' WHERE TAS_ID = 30;
+              UPDATE STM_TASK SET TAS_NAME = 'Work Layer Manager' WHERE TAS_ID = 31;
+              UPDATE STM_TASK SET TAS_NAME = 'Events' WHERE TAS_ID = 35;
+              UPDATE STM_TASK SET TAS_NAME = 'Timetable' WHERE TAS_ID = 36;
+  - changeSet:
+      id: 1.2.2-30-1-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '30-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              --
+              -- Remove task rows not present in backend-core seed data
+              DELETE FROM STM_TASK WHERE TAS_ID IN (28, 32, 33);
+  - changeSet:
+      id: 1.2.2-31-1-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '31-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              --
+              -- Align task UI controls with backend-core seed data
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.attribution', TUI_TOOLTIP = 'attribution', TUI_ORDER = 1 WHERE TUI_ID = 1;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.basemapSelector', TUI_TOOLTIP = 'basemapSelector', TUI_ORDER = 2 WHERE TUI_ID = 2;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.click', TUI_TOOLTIP = 'click', TUI_ORDER = 3 WHERE TUI_ID = 3;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.coordinates', TUI_TOOLTIP = 'coordinates', TUI_ORDER = 4 WHERE TUI_ID = 4;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.dataLoader', TUI_TOOLTIP = 'dataLoader', TUI_ORDER = 5 WHERE TUI_ID = 5;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.download', TUI_TOOLTIP = 'download', TUI_ORDER = 6 WHERE TUI_ID = 6;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.drawMeasureModify', TUI_TOOLTIP = 'drawMeasureModify', TUI_ORDER = 7 WHERE TUI_ID = 7;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.featureInfo', TUI_TOOLTIP = 'featureInfo', TUI_ORDER = 8 WHERE TUI_ID = 8;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.fullScreen', TUI_TOOLTIP = 'fullScreen', TUI_ORDER = 9 WHERE TUI_ID = 9;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.geolocation', TUI_TOOLTIP = 'geolocation', TUI_ORDER = 10 WHERE TUI_ID = 10;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.layerCatalog', TUI_TOOLTIP = 'layerCatalog', TUI_ORDER = 11 WHERE TUI_ID = 11;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.legend', TUI_TOOLTIP = 'legend', TUI_ORDER = 12 WHERE TUI_ID = 12;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.loadingIndicator', TUI_TOOLTIP = 'loadingIndicator', TUI_ORDER = 13 WHERE TUI_ID = 13;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.measure', TUI_TOOLTIP = 'measure', TUI_ORDER = 14 WHERE TUI_ID = 14;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.multiFeatureInfo', TUI_TOOLTIP = 'multiFeatureInfo', TUI_ORDER = 15 WHERE TUI_ID = 15;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.navBar', TUI_TOOLTIP = 'navBar', TUI_ORDER = 16 WHERE TUI_ID = 16;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.offlineMapMaker', TUI_TOOLTIP = 'offlineMapMaker', TUI_ORDER = 17 WHERE TUI_ID = 17;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.overviewMap', TUI_TOOLTIP = 'overviewMap', TUI_ORDER = 18 WHERE TUI_ID = 18;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.popup', TUI_TOOLTIP = 'popup', TUI_ORDER = 19 WHERE TUI_ID = 19;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.printMap', TUI_TOOLTIP = 'printMap', TUI_ORDER = 20 WHERE TUI_ID = 20;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.scale', TUI_TOOLTIP = 'scale', TUI_ORDER = 21 WHERE TUI_ID = 21;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.scaleBar', TUI_TOOLTIP = 'scaleBar', TUI_ORDER = 22 WHERE TUI_ID = 22;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.scaleSelector', TUI_TOOLTIP = 'scaleSelector', TUI_ORDER = 23 WHERE TUI_ID = 23;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.search', TUI_TOOLTIP = 'search', TUI_ORDER = 24 WHERE TUI_ID = 24;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.share', TUI_TOOLTIP = 'share', TUI_ORDER = 25 WHERE TUI_ID = 25;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.streetView', TUI_TOOLTIP = 'streetView', TUI_ORDER = 26 WHERE TUI_ID = 26;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.threed', TUI_TOOLTIP = 'threed', TUI_ORDER = 27 WHERE TUI_ID = 27;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.WFSEdit', TUI_TOOLTIP = 'WFSEdit', TUI_ORDER = 29 WHERE TUI_ID = 29;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.WFSQuery', TUI_TOOLTIP = 'WFSQuery', TUI_ORDER = 30 WHERE TUI_ID = 30;
+              UPDATE STM_TSK_UI SET TUI_NAME = 'sitna.workLayerManager', TUI_TOOLTIP = 'workLayerManager', TUI_ORDER = 31 WHERE TUI_ID = 31;
+              DELETE FROM STM_TSK_UI WHERE TUI_ID IN (28, 32, 33);
+  - changeSet:
+      id: 1.2.2-32-1-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '32-1' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              -- Remove div parameter from printMap task configuration
+              UPDATE STM_TASK
+              SET TAS_PARAMS = '{"parameters":[{"name":"logo","type":"string","value":"https://ide.cime.es/stm3/admin/assets/img/logos/logo_sitmun.svg"},{"name":"legend","type":"object","value":"{\"visible\":true}"}]}'
+              WHERE TAS_ID = 20;
+  - changeSet:
+      id: 1.2.2-schema-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '1.2.2-not-a-release-row' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              DECLARE
+                PROCEDURE run(statement VARCHAR2) IS
+                BEGIN
+                  EXECUTE IMMEDIATE statement;
+                END;
+                PROCEDURE resize(tab VARCHAR2, col VARCHAR2, wanted NUMBER) IS
+                  current_size NUMBER;
+                BEGIN
+                  SELECT char_length INTO current_size FROM user_tab_columns WHERE table_name = tab AND column_name = col;
+                  IF current_size <> wanted THEN
+                    run('ALTER TABLE ' || tab || ' MODIFY ' || col || ' VARCHAR2(' || wanted || ' CHAR)');
+                  END IF;
+                END;
+                PROCEDURE require(tab VARCHAR2, col VARCHAR2) IS
+                  optional VARCHAR2(1);
+                BEGIN
+                  SELECT nullable INTO optional FROM user_tab_columns WHERE table_name = tab AND column_name = col;
+                  IF optional = 'Y' THEN
+                    run('ALTER TABLE ' || tab || ' MODIFY ' || col || ' NOT NULL');
+                  END IF;
+                END;
+              BEGIN
+                FOR key IN (SELECT table_name, constraint_name FROM user_constraints
+                            WHERE SUBSTR(table_name, 1, 4) = 'STM_' AND constraint_type IN ('R', 'U')
+                            ORDER BY constraint_type) LOOP
+                  run('ALTER TABLE ' || key.table_name || ' DROP CONSTRAINT "' || key.constraint_name || '"');
+                END LOOP;
+                run('ALTER TABLE STM_APP MODIFY APP_CREATED DEFAULT SYSTIMESTAMP');
+                require('STM_APP', 'APP_CREATED');
+                resize('STM_APP', 'APP_NAME', 80);
+                resize('STM_APP', 'APP_PROJECT', 250);
+                resize('STM_APP', 'APP_TYPE', 250);
+                require('STM_APP_BCKG', 'ABC_APPID');
+                require('STM_APP_BCKG', 'ABC_BACKID');
+                require('STM_APP_TER', 'ATE_APPID');
+                require('STM_APP_TER', 'ATE_TERID');
+                require('STM_AVAIL_TSK', 'ATS_TASKID');
+                require('STM_AVAIL_TSK', 'ATS_TERID');
+                require('STM_BACKGRD', 'BAC_NAME');
+                require('STM_CODELIST', 'COD_DEFAULT');
+                resize('STM_CODELIST', 'COD_LIST', 250);
+                require('STM_CODELIST', 'COD_LIST');
+                require('STM_CODELIST', 'COD_SYSTEM');
+                resize('STM_CODELIST', 'COD_VALUE', 250);
+                require('STM_CODELIST', 'COD_VALUE');
+                require('STM_COMMENT', 'COM_COORD_X');
+                require('STM_COMMENT', 'COM_COORD_Y');
+                require('STM_CONF', 'CNF_NAME');
+                require('STM_CONNECT', 'CON_DRIVER');
+                resize('STM_CONNECT', 'CON_NAME', 80);
+                require('STM_CONNECT', 'CON_NAME');
+                resize('STM_FIL_GI', 'FGI_COLUMN', 250);
+                require('STM_FIL_GI', 'FGI_GIID');
+                resize('STM_FIL_GI', 'FGI_NAME', 80);
+                require('STM_FIL_GI', 'FGI_NAME');
+                require('STM_FIL_GI', 'FGI_REQUIRED');
+                require('STM_FIL_GI', 'FGI_TYPE');
+                require('STM_GEOINFO', 'GEO_BLOCKED');
+                require('STM_GEOINFO', 'GEO_LAYERS');
+                require('STM_GEOINFO', 'GEO_NAME');
+                require('STM_GEOINFO', 'GEO_QUERYABL');
+                require('STM_GEOINFO', 'GEO_QUERYACT');
+                resize('STM_GEOINFO', 'GEO_SOURCE', 80);
+                resize('STM_GRP_GI', 'GGI_NAME', 80);
+                require('STM_GRP_GI', 'GGI_NAME');
+                resize('STM_GRP_TSK', 'GTS_NAME', 80);
+                require('STM_GRP_TSK', 'GTS_NAME');
+                require('STM_GTER_TYP', 'GTT_NAME');
+                require('STM_LANGUAGE', 'LAN_NAME');
+                require('STM_LANGUAGE', 'LAN_SHORTNAME');
+                resize('STM_LOG', 'LOG_FORMAT', 250);
+                resize('STM_LOG', 'LOG_SRS', 250);
+                resize('STM_LOG', 'LOG_TER', 250);
+                require('STM_PAR_APP', 'PAP_NAME');
+                resize('STM_PAR_APP', 'PAP_TYPE', 250);
+                require('STM_PAR_APP', 'PAP_TYPE');
+                require('STM_PAR_APP', 'PAP_VALUE');
+                resize('STM_PAR_GI', 'PGI_FORMAT', 250);
+                require('STM_PAR_GI', 'PGI_GIID');
+                resize('STM_PAR_GI', 'PGI_NAME', 250);
+                require('STM_PAR_GI', 'PGI_NAME');
+                require('STM_PAR_GI', 'PGI_TYPE');
+                require('STM_PAR_GI', 'PGI_VALUE');
+                require('STM_PAR_SER', 'PSE_NAME');
+                require('STM_PAR_SER', 'PSE_SERID');
+                resize('STM_PAR_SER', 'PSE_TYPE', 250);
+                require('STM_PAR_SER', 'PSE_TYPE');
+                resize('STM_PAR_SGI', 'PSG_FORMAT', 250);
+                require('STM_PAR_SGI', 'PSG_GIID');
+                resize('STM_PAR_SGI', 'PSG_NAME', 250);
+                require('STM_PAR_SGI', 'PSG_NAME');
+                resize('STM_PAR_SGI', 'PSG_TYPE', 250);
+                require('STM_PAR_SGI', 'PSG_TYPE');
+                require('STM_PAR_SGI', 'PSG_VALUE');
+                require('STM_POST', 'POS_TERID');
+                require('STM_POST', 'POS_USERID');
+                resize('STM_ROLE', 'ROL_NAME', 250);
+                require('STM_ROLE', 'ROL_NAME');
+                require('STM_SERVICE', 'SER_BLOCKED');
+                require('STM_SERVICE', 'SER_NAME');
+                require('STM_SERVICE', 'SER_PROTOCOL');
+                require('STM_SERVICE', 'SER_URL');
+                resize('STM_STY_GI', 'SGI_LURL_URL', 4000);
+                resize('STM_STY_GI', 'SGI_NAME', 80);
+                require('STM_STY_GI', 'SGI_NAME');
+                resize('STM_STY_GI', 'SGI_TITLE', 250);
+                require('STM_TASK', 'TAS_NAME');
+                require('STM_TASKREL', 'TAR_TASKID');
+                require('STM_TASKREL', 'TAR_TASKRELID');
+                require('STM_TASKREL', 'TAR_TYPE');
+                resize('STM_TER_TYP', 'TET_NAME', 250);
+                require('STM_TER_TYP', 'TET_NAME');
+                require('STM_TERRITORY', 'TER_BLOCKED');
+                require('STM_TERRITORY', 'TER_CODTER');
+                resize('STM_TERRITORY', 'TER_EMAIL', 250);
+                require('STM_TERRITORY', 'TER_NAME');
+                resize('STM_TERRITORY', 'TER_SCOPE', 250);
+                require('STM_TRANSLATION', 'TRA_COLUMN');
+                require('STM_TRANSLATION', 'TRA_ELEID');
+                require('STM_TRANSLATION', 'TRA_LANID');
+                require('STM_TRANSLATION', 'TRA_NAME');
+                resize('STM_TREE', 'TRE_NAME', 100);
+                require('STM_TREE', 'TRE_NAME');
+                require('STM_TREE_NOD', 'TNO_NAME');
+                require('STM_TREE_NOD', 'TNO_TREEID');
+                require('STM_TSK_TYP', 'TTY_ENABLED');
+                require('STM_TSK_UI', 'TUI_NAME');
+                require('STM_USER', 'USE_ADM');
+                require('STM_USER', 'USE_BLOCKED');
+                require('STM_USR_CONF', 'UCO_ROLEID');
+                require('STM_USR_CONF', 'UCO_ROLEM');
+                require('STM_USR_CONF', 'UCO_TERID');
+                require('STM_USR_CONF', 'UCO_USERID');
+                run('ALTER TABLE stm_app_bckg ADD CONSTRAINT stm_abc_uk UNIQUE (abc_appid, abc_backid)');
+                run('ALTER TABLE stm_app_ter ADD CONSTRAINT stm_apt_uk UNIQUE (ate_appid, ate_terid)');
+                run('ALTER TABLE stm_avail_gi ADD CONSTRAINT stm_agi_uk UNIQUE (agi_terid, agi_giid)');
+                run('ALTER TABLE stm_avail_tsk ADD CONSTRAINT stm_ats_uk UNIQUE (ats_terid, ats_taskid)');
+                run('ALTER TABLE stm_codelist ADD CONSTRAINT stm_cod_uk UNIQUE (cod_list, cod_value)');
+                run('ALTER TABLE stm_conf ADD CONSTRAINT stm_conf_name_uk UNIQUE (cnf_name)');
+                run('ALTER TABLE stm_gter_typ ADD CONSTRAINT stm_gtt_name_uk UNIQUE (gtt_name)');
+                run('ALTER TABLE stm_language ADD CONSTRAINT stm_lan_uk UNIQUE (lan_shortname)');
+                run('ALTER TABLE stm_role ADD CONSTRAINT stm_rol_name_pk UNIQUE (rol_name)');
+                run('ALTER TABLE stm_ter_typ ADD CONSTRAINT stm_tet_name_uk UNIQUE (tet_name)');
+                run('ALTER TABLE stm_territory ADD CONSTRAINT stm_ter_name_uk UNIQUE (ter_name)');
+                run('ALTER TABLE stm_token_user ADD CONSTRAINT stm_tus_uk UNIQUE (user_id)');
+                run('ALTER TABLE stm_translation ADD CONSTRAINT stm_tra_uk UNIQUE (tra_eleid, tra_column, tra_lanid)');
+                run('ALTER TABLE stm_user ADD CONSTRAINT stm_use_name_uk UNIQUE (use_user)');
+                run('ALTER TABLE stm_usr_conf ADD CONSTRAINT stm_uco_uk UNIQUE (uco_userid, uco_terid, uco_roleid, uco_rolem)');
+                run('ALTER TABLE stm_app_bckg ADD CONSTRAINT stm_abc_fk_app FOREIGN KEY (abc_appid) REFERENCES stm_app ON DELETE CASCADE');
+                run('ALTER TABLE stm_app_bckg ADD CONSTRAINT stm_abc_fk_fon FOREIGN KEY (abc_backid) REFERENCES stm_backgrd ON DELETE CASCADE');
+                run('ALTER TABLE stm_app_rol ADD CONSTRAINT stm_aro_fk_app FOREIGN KEY (aro_appid) REFERENCES stm_app ON DELETE CASCADE');
+                run('ALTER TABLE stm_app_rol ADD CONSTRAINT stm_aro_fk_rol FOREIGN KEY (aro_roleid) REFERENCES stm_role ON DELETE CASCADE');
+                run('ALTER TABLE stm_app_ter ADD CONSTRAINT stm_ate_fk_app FOREIGN KEY (ate_appid) REFERENCES stm_app ON DELETE CASCADE');
+                run('ALTER TABLE stm_app_ter ADD CONSTRAINT stm_ate_fk_ter FOREIGN KEY (ate_terid) REFERENCES stm_territory ON DELETE CASCADE');
+                run('ALTER TABLE stm_app_tree ADD CONSTRAINT stm_atr_fk_app FOREIGN KEY (atr_appid) REFERENCES stm_app ON DELETE CASCADE');
+                run('ALTER TABLE stm_app_tree ADD CONSTRAINT stm_atr_fk_tre FOREIGN KEY (atr_treeid) REFERENCES stm_tree ON DELETE CASCADE');
+                run('ALTER TABLE stm_app ADD CONSTRAINT stm_app_fk_use FOREIGN KEY (app_creatorid) REFERENCES stm_user');
+                run('ALTER TABLE stm_app ADD CONSTRAINT stm_app_fk_ggi FOREIGN KEY (app_ggiid) REFERENCES stm_grp_gi');
+                run('ALTER TABLE stm_avail_gi ADD CONSTRAINT stm_agi_fk_geo FOREIGN KEY (agi_giid) REFERENCES stm_geoinfo ON DELETE CASCADE');
+                run('ALTER TABLE stm_avail_gi ADD CONSTRAINT stm_agi_fk_ter FOREIGN KEY (agi_terid) REFERENCES stm_territory ON DELETE CASCADE');
+                run('ALTER TABLE stm_avail_tsk ADD CONSTRAINT stm_ats_fk_tas FOREIGN KEY (ats_taskid) REFERENCES stm_task ON DELETE CASCADE');
+                run('ALTER TABLE stm_avail_tsk ADD CONSTRAINT stm_ats_fk_ter FOREIGN KEY (ats_terid) REFERENCES stm_territory ON DELETE CASCADE');
+                run('ALTER TABLE stm_backgrd ADD CONSTRAINT stm_bac_fk_ggi FOREIGN KEY (bac_ggiid) REFERENCES stm_grp_gi');
+                run('ALTER TABLE stm_comment ADD CONSTRAINT stm_com_fk_app FOREIGN KEY (com_appid) REFERENCES stm_app ON DELETE CASCADE');
+                run('ALTER TABLE stm_comment ADD CONSTRAINT stm_com_fk_use FOREIGN KEY (com_userid) REFERENCES stm_user ON DELETE CASCADE');
+                run('ALTER TABLE stm_fil_gi ADD CONSTRAINT stm_fgi_fk_geo FOREIGN KEY (fgi_giid) REFERENCES stm_geoinfo ON DELETE CASCADE');
+                run('ALTER TABLE stm_fil_gi ADD CONSTRAINT stm_fgi_fk_tet FOREIGN KEY (fgi_typid) REFERENCES stm_ter_typ');
+                run('ALTER TABLE stm_geoinfo ADD CONSTRAINT stm_geo_fk_con FOREIGN KEY (geo_connid) REFERENCES stm_connect');
+                run('ALTER TABLE stm_geoinfo ADD CONSTRAINT stm_geo_fk_ser FOREIGN KEY (geo_serid) REFERENCES stm_service');
+                run('ALTER TABLE stm_geoinfo ADD CONSTRAINT stm_geo_fk_sersel FOREIGN KEY (geo_serselid) REFERENCES stm_service');
+                run('ALTER TABLE stm_geoinfo ADD CONSTRAINT stm_geo_fk_sgi FOREIGN KEY (geo_styid) REFERENCES stm_sty_gi');
+                run('ALTER TABLE stm_ggi_gi ADD CONSTRAINT stm_ggg_fk_ggi FOREIGN KEY (ggg_ggiid) REFERENCES stm_grp_gi ON DELETE CASCADE');
+                run('ALTER TABLE stm_ggi_gi ADD CONSTRAINT stm_ggg_fk_geo FOREIGN KEY (ggg_giid) REFERENCES stm_geoinfo ON DELETE CASCADE');
+                run('ALTER TABLE stm_grp_ter ADD CONSTRAINT stm_gte_fk_ter FOREIGN KEY (gte_terid) REFERENCES stm_territory ON DELETE CASCADE');
+                run('ALTER TABLE stm_grp_ter ADD CONSTRAINT stm_gte_fk_term FOREIGN KEY (gte_termid) REFERENCES stm_territory ON DELETE CASCADE');
+                run('ALTER TABLE stm_par_app ADD CONSTRAINT stm_pap_fk_app FOREIGN KEY (pap_appid) REFERENCES stm_app ON DELETE CASCADE');
+                run('ALTER TABLE stm_par_gi ADD CONSTRAINT stm_pgi_fk_geo FOREIGN KEY (pgi_giid) REFERENCES stm_geoinfo ON DELETE CASCADE');
+                run('ALTER TABLE stm_par_ser ADD CONSTRAINT stm_pse_fk_ser FOREIGN KEY (pse_serid) REFERENCES stm_service ON DELETE CASCADE');
+                run('ALTER TABLE stm_par_sgi ADD CONSTRAINT stm_psg_fk_geo FOREIGN KEY (psg_giid) REFERENCES stm_geoinfo ON DELETE CASCADE');
+                run('ALTER TABLE stm_post ADD CONSTRAINT stm_pos_fk_ter FOREIGN KEY (pos_terid) REFERENCES stm_territory ON DELETE CASCADE');
+                run('ALTER TABLE stm_post ADD CONSTRAINT stm_pos_fk_use FOREIGN KEY (pos_userid) REFERENCES stm_user ON DELETE CASCADE');
+                run('ALTER TABLE stm_rol_ggi ADD CONSTRAINT stm_rgg_fk_ggi FOREIGN KEY (rgg_ggiid) REFERENCES stm_grp_gi');
+                run('ALTER TABLE stm_rol_ggi ADD CONSTRAINT stm_rgg_fk_rol FOREIGN KEY (rgg_roleid) REFERENCES stm_role');
+                run('ALTER TABLE stm_rol_tsk ADD CONSTRAINT stm_rts_fk_rol FOREIGN KEY (rts_roleid) REFERENCES stm_role');
+                run('ALTER TABLE stm_rol_tsk ADD CONSTRAINT stm_rts_fk_tas FOREIGN KEY (rts_taskid) REFERENCES stm_task');
+                run('ALTER TABLE stm_sty_gi ADD CONSTRAINT stm_sgi_fk_geo FOREIGN KEY (sgi_giid) REFERENCES stm_geoinfo');
+                run('ALTER TABLE stm_taskrel ADD CONSTRAINT stm_tar_fk_tas FOREIGN KEY (tar_taskid) REFERENCES stm_task ON DELETE CASCADE');
+                run('ALTER TABLE stm_taskrel ADD CONSTRAINT stm_tar_fk_tas_rel FOREIGN KEY (tar_taskrelid) REFERENCES stm_task');
+                run('ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_con FOREIGN KEY (tas_connid) REFERENCES stm_connect');
+                run('ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_geo FOREIGN KEY (tas_giid) REFERENCES stm_geoinfo');
+                run('ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_gts FOREIGN KEY (tas_gtaskid) REFERENCES stm_grp_tsk');
+                run('ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_ser FOREIGN KEY (tas_serid) REFERENCES stm_service');
+                run('ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_tty FOREIGN KEY (tas_ttaskid) REFERENCES stm_tsk_typ');
+                run('ALTER TABLE stm_task ADD CONSTRAINT stm_tas_fk_tui FOREIGN KEY (tas_tuiid) REFERENCES stm_tsk_ui');
+                run('ALTER TABLE stm_territory ADD CONSTRAINT stm_ter_fk_gtt FOREIGN KEY (ter_gtypid) REFERENCES stm_gter_typ');
+                run('ALTER TABLE stm_territory ADD CONSTRAINT stm_ter_fk_tet FOREIGN KEY (ter_typid) REFERENCES stm_ter_typ');
+                run('ALTER TABLE stm_translation ADD CONSTRAINT stm_tra_fk_lan FOREIGN KEY (tra_lanid) REFERENCES stm_language');
+                run('ALTER TABLE stm_tree_nod ADD CONSTRAINT stm_tno_fk_geo FOREIGN KEY (tno_giid) REFERENCES stm_geoinfo');
+                run('ALTER TABLE stm_tree_nod ADD CONSTRAINT stm_tno_fk_tno FOREIGN KEY (tno_parentid) REFERENCES stm_tree_nod');
+                run('ALTER TABLE stm_tree_nod ADD CONSTRAINT stm_tno_fk_tas FOREIGN KEY (tno_taskid) REFERENCES stm_task');
+                run('ALTER TABLE stm_tree_nod ADD CONSTRAINT stm_tno_fk_tre FOREIGN KEY (tno_treeid) REFERENCES stm_tree ON DELETE CASCADE');
+                run('ALTER TABLE stm_tree_rol ADD CONSTRAINT stm_tro_fk_rol FOREIGN KEY (tro_roleid) REFERENCES stm_role ON DELETE CASCADE');
+                run('ALTER TABLE stm_tree_rol ADD CONSTRAINT stm_tro_fk_tre FOREIGN KEY (tro_treeid) REFERENCES stm_tree ON DELETE CASCADE');
+                run('ALTER TABLE stm_tree ADD CONSTRAINT stm_tre_fk_use FOREIGN KEY (tre_userid) REFERENCES stm_user');
+                run('ALTER TABLE stm_tsk_typ ADD CONSTRAINT stm_tty_fk_tty FOREIGN KEY (tty_parentid) REFERENCES stm_tsk_typ ON DELETE CASCADE');
+                run('ALTER TABLE stm_usr_conf ADD CONSTRAINT stm_uco_fk_rol FOREIGN KEY (uco_roleid) REFERENCES stm_role ON DELETE CASCADE');
+                run('ALTER TABLE stm_usr_conf ADD CONSTRAINT stm_uco_fk_ter FOREIGN KEY (uco_terid) REFERENCES stm_territory ON DELETE CASCADE');
+                run('ALTER TABLE stm_usr_conf ADD CONSTRAINT stm_uco_fk_use FOREIGN KEY (uco_userid) REFERENCES stm_user ON DELETE CASCADE');
+              END;
+  - changeSet:
+      id: 1.2.2-built-in-rows-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '1.2.2-not-a-release-row' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: false
+            sql: |
+              UPDATE STM_TSK_TYP SET TTY_NAME = 'basic' WHERE TTY_ID = 1 AND TTY_NAME = 'básica'
+                AND NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_NAME = 'basic');
+              UPDATE STM_TSK_TYP SET TTY_NAME = 'query' WHERE TTY_ID = 5 AND TTY_NAME = 'consulta'
+                AND NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_NAME = 'query');
+              UPDATE STM_TSK_TYP SET TTY_NAME = 'moreInfo' WHERE TTY_ID = 6 AND TTY_NAME = 'mas info'
+                AND NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_NAME = 'moreInfo');
+              INSERT INTO STM_TSK_TYP (TTY_ID, TTY_NAME, TTY_TITLE, TTY_ENABLED, TTY_ORDER)
+              SELECT 0, 'edit', 'Edit', 1, 3 FROM dual
+              WHERE NOT EXISTS (SELECT 1 FROM STM_TSK_TYP WHERE TTY_ID = 0 OR TTY_NAME = 'edit');
+  - changeSet:
+      id: 1.2.2-changelog-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: master.xml
+      runOrder: first
+      preConditions:
+        - onFail: CONTINUE
+        - sqlCheck:
+            expectedResult: "1"
+            sql: "SELECT COUNT(*) FROM databasechangelog b WHERE b.id = '8' AND b.author = 'sitmun' AND EXISTS (SELECT 1 FROM databasechangelog c WHERE c.id = '21' AND c.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '33' AND d.author = 'sitmun') AND NOT EXISTS (SELECT 1 FROM databasechangelog d WHERE d.id = '1.2.2-not-a-release-row' AND d.author = 'sitmun')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: false
+            sql: |
+              UPDATE databasechangelog SET id = 'before-1.2.2-' || id, comments = 'renamed by releases/1.2.2.yaml'
+              WHERE author = 'sitmun' AND id NOT LIKE '1.%' AND id NOT LIKE 'before-1.2.2-%';
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '1', 'sitmun', 'changelog/01_schema.oracle.sql', CURRENT_TIMESTAMP, MAX(orderexecuted) + 1, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '2', 'sitmun', 'changelog/02_codelists.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 2, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '3', 'sitmun', 'changelog/03_task_types.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 3, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '4', 'sitmun', 'changelog/04_seed_data.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 4, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '5', 'sitmun', 'changelog/05_translations.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 5, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '6', 'sitmun', 'changelog/06_params.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 6, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;
+              INSERT INTO databasechangelog (id, author, filename, dateexecuted, orderexecuted, exectype, md5sum, description, comments, liquibase, deployment_id)
+              SELECT '7', 'sitmun', 'changelog/07_sequences.yaml', CURRENT_TIMESTAMP, MAX(orderexecuted) + 7, 'MARK_RAN', NULL, 'sql', 'converted from 1.2.1 by releases/1.2.2.yaml', MAX(liquibase), MAX(deployment_id)
+              FROM databasechangelog;

@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import path from 'node:path';
+import { urls } from './ports.mjs';
 
 const repoRoot = path.resolve(__dirname, '..');
 const adminAuthFile = path.join(__dirname, '.auth/admin.json');
@@ -19,7 +20,7 @@ export default defineConfig({
     ? [['line'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]]
     : [['list'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]],
   use: {
-    baseURL: 'http://localhost:4300',
+    baseURL: urls.admin,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -28,7 +29,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:backend',
       cwd: repoRoot,
-      url: 'http://localhost:18080/api/dashboard/health',
+      url: `${urls.backend}/api/dashboard/health`,
       timeout: process.env.SITMUN_E2E_DATASOURCE_URL ? 600_000 : 180_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -36,7 +37,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:wms-stub',
       cwd: repoRoot,
-      url: 'http://127.0.0.1:18093/health',
+      url: `${urls.wmsStub}/health`,
       timeout: 30_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
@@ -44,7 +45,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:admin',
       cwd: repoRoot,
-      url: 'http://localhost:4300',
+      url: urls.admin,
       timeout: 120_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },

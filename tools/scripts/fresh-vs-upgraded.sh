@@ -7,8 +7,8 @@ run_fresh_vs_upgraded() {
   local image port kind profile service
   local use_colima=0
   case "$engine" in
-    postgres-16) image=postgres:16-alpine; port=54370; kind=postgres; profile=postgres ;;
-    postgres-12) image=postgres:12-alpine; port=54371; kind=postgres; profile=postgres ;;
+    postgres-16) image=postgres:16-alpine; port=54375; kind=postgres; profile=postgres ;;
+    postgres-12) image=postgres:12-alpine; port=54376; kind=postgres; profile=postgres ;;
     oracle-23) image=gvenzl/oracle-free:23-slim; port=15240; kind=oracle; profile=oracle; service=sitmun3 ;;
     oracle-21) image=gvenzl/oracle-xe:21-slim; port=15241; kind=oracle; profile=oracle; service=sitmun3; use_colima=1 ;;
     oracle-11) image=gvenzl/oracle-xe:11; port=15242; kind=oracle11; profile=oracle; service=XE; use_colima=1 ;;
@@ -16,7 +16,6 @@ run_fresh_vs_upgraded() {
   esac
 
   local container="sitmun-fvu-${engine}"
-  local network="sitmun_fvu_${engine//-/}"
   local out="${OUT_ROOT}/fresh-vs-upgraded/${engine}"
   local src="$REPO_ROOT/build/fvu-${engine}"
   local tag="legacy/sitmun-application-stack/sitmun-application-stack/${source_tag}"
@@ -26,17 +25,17 @@ run_fresh_vs_upgraded() {
   git -C "$REPO_ROOT" archive "$tag" "profiles/${profile}/liquibase" | tar -x -C "$src"
   local changelog="$src/profiles/${profile}/liquibase"
 
+  # On macOS only the database runs in Colima; `command docker` below is this
+  # machine's Docker, which runs Liquibase against the published port.
   if [[ "$use_colima" == "1" && "$(uname -s)" == "Darwin" ]]; then
     docker() { colima ssh --profile oracle-xe -- sudo docker "$@"; }
   fi
 
   docker rm -f "$container" >/dev/null 2>&1 || true
-  docker network rm "$network" >/dev/null 2>&1 || true
-  docker network create "$network" >/dev/null
   if [[ "$kind" == "postgres" ]]; then
-    docker run -d --name "$container" --network "$network" -p "${port}:5432" \
+    docker run -d --name "$container" -p "${port}:5432" \
       -e POSTGRES_USER=sitmun3 -e POSTGRES_PASSWORD=sitmun3 -e POSTGRES_DB=sitmun3 \
-      "$image" >/dev/null
+      "$image" >/dev/null || return 2
     local _
     for _ in $(seq 1 60); do
       docker exec "$container" pg_isready -U sitmun3 -d sitmun3 -q && break
@@ -47,8 +46,8 @@ run_fresh_vs_upgraded() {
     if [[ "$kind" != "oracle11" ]]; then
       env+=(-e ORACLE_DATABASE=sitmun3)
     fi
-    docker run -d --name "$container" --network "$network" -p "${port}:1521" \
-      "${env[@]}" "$image" >/dev/null
+    docker run -d --name "$container" -p "${port}:1521" \
+      "${env[@]}" "$image" >/dev/null || return 2
     echo "waiting for $engine"
     local ready=0
     for _ in $(seq 1 180); do
@@ -58,22 +57,20 @@ run_fresh_vs_upgraded() {
       fi
       sleep 10
     done
-    [[ "$ready" == "1" ]]
+    [[ "$ready" == "1" ]] || { echo "$engine did not become ready" >&2; return 1; }
   fi
 
   liquibase_on() {
     local dir="$1" file="$2"
-    local -a cmd=(docker run --rm --network "$network")
+    local -a cmd=(command docker run --rm --add-host=host.docker.internal:host-gateway)
     if [[ "$kind" == "oracle11" ]]; then
       cmd+=(-e "JAVA_TOOL_OPTIONS=-Doracle.jdbc.timezoneAsRegion=false")
     fi
     local url
     if [[ "$kind" == "postgres" ]]; then
-      url="jdbc:postgresql://${container}:5432/sitmun3"
-    elif [[ "$kind" == "oracle11" ]]; then
-      url="jdbc:oracle:thin:@//${container}:1521/XE"
+      url="jdbc:postgresql://host.docker.internal:${port}/sitmun3"
     else
-      url="jdbc:oracle:thin:@//${container}:1521/sitmun3"
+      url="jdbc:oracle:thin:@//host.docker.internal:${port}/${service}"
     fi
     "${cmd[@]}" -v "$dir:/liquibase/changelog:ro" liquibase/liquibase:4.29 \
       --search-path=/liquibase/changelog \
@@ -182,7 +179,6 @@ EXIT
   fi
 
   docker rm -f "$container" >/dev/null 2>&1 || true
-  docker network rm "$network" >/dev/null 2>&1 || true
   unset -f docker 2>/dev/null || true
   return 0
 }

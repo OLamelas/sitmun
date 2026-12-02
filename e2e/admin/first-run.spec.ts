@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { urls } from '../ports.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -50,7 +51,7 @@ test('saving Catalan and a new password signs the admin out', async ({ page }) =
 
   await page.goto('/#/first-run');
   await expect(page).toHaveURL(/\/#\/login/);
-  const closed = await page.request.get('http://localhost:18080/api/setup/status');
+  const closed = await page.request.get(`${urls.backend}/api/setup/status`);
   expect(closed.status()).toBe(200);
   expect((await closed.json()).firstRun).toBe(false);
 

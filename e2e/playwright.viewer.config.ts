@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import path from 'node:path';
+import { urls } from './ports.mjs';
 
 const repoRoot = path.resolve(__dirname, '..');
 
@@ -18,7 +19,7 @@ export default defineConfig({
     ? [['line'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]]
     : [['list'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]],
   use: {
-    baseURL: 'http://localhost:4400',
+    baseURL: urls.viewer,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: process.env.SITMUN_E2E_VIDEO === '1' ? 'on' : 'retain-on-failure',
@@ -29,7 +30,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:backend',
       cwd: repoRoot,
-      url: 'http://localhost:18080/api/dashboard/health',
+      url: `${urls.backend}/api/dashboard/health`,
       timeout: 180_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -37,7 +38,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:wms-stub',
       cwd: repoRoot,
-      url: 'http://127.0.0.1:18093/health',
+      url: `${urls.wmsStub}/health`,
       timeout: 30_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
@@ -45,7 +46,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:wmts-stub',
       cwd: repoRoot,
-      url: 'http://127.0.0.1:18094/health',
+      url: `${urls.wmtsStub}/health`,
       timeout: 30_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
@@ -54,7 +55,7 @@ export default defineConfig({
       // e2e-proxy waits for backend health before bootRun (parallel webServers).
       command: 'pnpm run e2e:proxy',
       cwd: repoRoot,
-      url: 'http://localhost:18082/actuator/health',
+      url: `${urls.proxy}/actuator/health`,
       timeout: 300_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -62,7 +63,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:viewer:app',
       cwd: repoRoot,
-      url: 'http://localhost:4400',
+      url: urls.viewer,
       timeout: 420_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -84,6 +85,12 @@ export default defineConfig({
         // Cache-Control no-store on HTML (viewer serve-e2e) is the other half.
         serviceWorkers: 'block',
       },
+    },
+    {
+      name: 'viewer-embedded',
+      testMatch: /embedded-map\.spec\.ts/,
+      dependencies: ['viewer-setup'],
+      use: { ...devices['Desktop Chrome'] },
     },
     {
       name: 'viewer-password',
@@ -110,6 +117,24 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     {
+      name: 'viewer-scale',
+      testMatch: /scale-controls\.spec\.ts/,
+      dependencies: ['viewer-setup'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'viewer-share-3d',
+      testMatch: /share-3d-camera\.spec\.ts/,
+      dependencies: ['viewer-setup'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'viewer-broken-background',
+      testMatch: /broken-background\.spec\.ts/,
+      dependencies: ['viewer-setup'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
       name: 'viewer-overview',
       testMatch: /overview-map-(?:wmts|proxy)\.spec\.ts/,
       dependencies: ['viewer-setup'],
@@ -117,7 +142,7 @@ export default defineConfig({
     },
     {
       name: 'viewer-mia',
-      testMatch: /mia-render\.spec\.ts/,
+      testMatch: /mia-(?:render|sql-coordinates)\.spec\.ts/,
       dependencies: ['viewer-setup'],
       use: { ...devices['Desktop Chrome'] },
     },
@@ -134,7 +159,7 @@ export default defineConfig({
     },
     {
       name: 'viewer-gfi-fields',
-      testMatch: /gfi-field-list\.spec\.ts/,
+      testMatch: /gfi-(?:field-list|node-consultable|shared-service-parameters)\.spec\.ts/,
       dependencies: ['viewer-setup'],
       use: { ...devices['Desktop Chrome'] },
     },

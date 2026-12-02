@@ -34,7 +34,13 @@ export async function importLiteralCsv(
 
   await dialog.locator('#literal-translation-csv-file').setInputFiles(path.resolve(options.filePath));
   await dialog.getByRole('button', { name: /Import CSV/i }).click();
-  await expect(dialog).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('app-literal-translation-csv-dialog')).toBeHidden({ timeout: 30_000 });
+
+  // A successful import opens a summary dialog that stays open until closed.
+  const summary = page.locator('mat-dialog-container').filter({ has: page.locator('app-dialog-message') });
+  await expect(summary).toBeVisible({ timeout: 15_000 });
+  await summary.locator('button').filter({ has: page.locator('mat-icon', { hasText: 'check' }) }).click();
+  await expect(summary).toBeHidden();
 }
 
 export async function createLiteralViaGrid(

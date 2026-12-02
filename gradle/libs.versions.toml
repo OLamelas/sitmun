@@ -1,7 +1,7 @@
 [versions]
 spring-boot = "4.1.2"
 spring-dependency-management = "1.1.7"
-spotless = "7.2.0"
+spotless = "8.12.0"
 google-java-format = "1.28.0"
 jjwt = "0.13.0"
 handy-uri-templates = "2.1.8"
@@ -14,16 +14,15 @@ mbtiles4j = "1.2.0"
 proj4j = "1.4.3"
 dom4j = "2.1.4"
 springdoc-openapi = "2.1.0"
-springdoc-openapi-lib = "3.2.0"
-liquibase-gradle = "2.2.0"
-docker-compose = "0.17.12"
+springdoc-openapi-lib = "3.2.1"
+docker-compose = "0.17.21"
 bucket4j = "8.22.0"
 openhtmltopdf = "1.0.10"
 jsoup = "1.24.1"
 guava = "33.4.8-jre"
 mapstruct = "1.6.3"
 querydsl = "5.1.0"
-handlebars = "4.4.0"
+handlebars = "4.5.8"
 opencsv = "5.12.0"
 resilience4j = "2.4.0"
 oracle-jdbc = "19.32.0.0"
@@ -112,5 +111,4 @@ spring-dependency-management = { id = "io.spring.dependency-management", version
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 lombok = { id = "io.freefair.lombok", version.ref = "lombok" }
 springdoc-openapi = { id = "org.springdoc.openapi-gradle-plugin", version.ref = "springdoc-openapi" }
-liquibase = { id = "org.liquibase.gradle", version.ref = "liquibase-gradle" }
 docker-compose = { id = "com.avast.gradle.docker-compose", version.ref = "docker-compose" }

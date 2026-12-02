@@ -442,6 +442,9 @@ export class DataTreeComponent implements OnInit {
   dragNodeExpandOverArea: DragOverArea = '';
   @ViewChild(MatTree) tree?: MatTree<FileNode>;
   private nodeTypeLabelCache = new Map<string, string>();
+  /** Id lookup for the current `dataSource.data` array; rows call it on every change detection pass (#73). */
+  private nodeIndexSource: FileNode[] | null = null;
+  private nodeIndex = new Map<string, FileNode>();
 
     /** Map to store original node states for revert functionality */
     originalNodeStates = new Map<string | number, any>();
@@ -673,7 +676,7 @@ export class DataTreeComponent implements OnInit {
 
   /** Check expansion by id with mixed string/number safety. */
   private isExpandedNodeId(id: string | number): boolean {
-    return this.getExpandedNodeIdSet().has(String(id));
+    return this.expandedNodeIdsState.has(String(id));
   }
 
   /**
@@ -1825,7 +1828,20 @@ export class DataTreeComponent implements OnInit {
    * @returns The found FileNode or null
    */
   private findNodeById(id: string | number): FileNode | null {
-    return this.findNodeByIdInTree(this.getTreeData(), id) ?? null;
+    return this.getNodeIndex().get(String(id)) ?? this.findNodeByIdInTree(this.getTreeData(), id) ?? null;
+  }
+
+  private getNodeIndex(): Map<string, FileNode> {
+    const data = this.getTreeData();
+    if (data !== this.nodeIndexSource) {
+      this.nodeIndexSource = data;
+      this.nodeIndex = new Map();
+      this.collectAllNodes(data).forEach((node) => {
+        const key = String(node.id);
+        if (!this.nodeIndex.has(key)) this.nodeIndex.set(key, node);
+      });
+    }
+    return this.nodeIndex;
   }
 
   getAdjustedPadding(node: FileFlatNode | FileNode | undefined): string | null {

@@ -9,6 +9,9 @@ import {
   readViewerCredentials,
   TERRITORY_ID,
 } from './fixtures';
+import { urls } from '../ports.mjs';
+
+const WMS_STUB = urls.wmsStub.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Map Legend task (#164): DiBa/ArcGIS-style WMS exposes Style/LegendURL (Capas “i”
@@ -220,7 +223,7 @@ test.describe('Map Legend task (#164)', () => {
     await expect(capasLegendImg.first()).toBeAttached({ timeout: 60_000 });
     await expect(capasLegendImg.first()).toHaveAttribute(
       'data-img',
-      /18093\/legend|\/legend\?layer=/i,
+      new RegExp(`${WMS_STUB}/legend|/legend\\?layer=`, 'i'),
     );
 
     await openLegendPanel(page);
@@ -234,7 +237,7 @@ test.describe('Map Legend task (#164)', () => {
       (await legendImg.first().getAttribute('src')) ||
       (await legendImg.first().getAttribute('data-img'));
     expect(src, 'legend task must show a non-empty image src').toBeTruthy();
-    expect(src!).toMatch(/legend|data:image|\.png|base64|18093/i);
+    expect(src!).toMatch(new RegExp(`legend|data:image|\\.png|base64|${WMS_STUB}`, 'i'));
   });
 
   test('folds legend symbols from the heading without redrawing the entry', async ({
@@ -292,7 +295,7 @@ test.describe('Map Legend task (#164)', () => {
   });
 
   test('shows a static legend image and does not request GetLegendGraphic', async ({ page, request }) => {
-    const staticLegend = 'http://127.0.0.1:18093/legend?static=link';
+    const staticLegend = `${urls.wmsStub}/legend?static=link`;
     const login = await request.post('/backend/api/authenticate/admin', {
       data: { username: 'admin', password: 'admin' },
     });

@@ -11,8 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = ROOT / "tools" / "bin" / "generate_legacy_upgrade.py"
-UPGRADE = ROOT / "sitmun-backend/src/main/resources/db/changelog/upgrade"
-HOP = UPGRADE / "1.2.9-to-1.3.0"
+RELEASES = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases"
+UPGRADE = RELEASES / "1.2.9"
+HOP = RELEASES / "1.3.0/from-1.2.9"
 
 
 def changelog_db() -> sqlite3.Connection:
@@ -116,6 +117,14 @@ class VersionCheckGeneratorTest(unittest.TestCase):
         self.assertIn("lang.lan_shortname = 'oc-aranes'", generated)
         self.assertIn("'Cap de donades'", generated)
 
+    def test_release_131_restore_changesets_are_generated(self) -> None:
+        generator = load_generator()
+        shipped = generator.RELEASE_131.read_text()
+        rows = generator.load_fixture("postgres-16.csv"), generator.load_fixture("oracle-23.csv")
+        self.assertEqual(shipped, generator.release_131(*rows, shipped))
+        other = "  - changeSet:\n      id: 1.3.1-358-x\n      author: sitmun\n"
+        self.assertTrue(generator.release_131(*rows, shipped + other).endswith(other))
+
     def test_restore_gives_master_xml_rows_their_file_back(self) -> None:
         generator = load_generator()
         for fixture, name in (("postgres-16.csv", "postgresql"), ("oracle-23.csv", "oracle")):
@@ -123,8 +132,7 @@ class VersionCheckGeneratorTest(unittest.TestCase):
             check = (UPGRADE / f"00-version-check.{name}.sql").read_text()
             replacements = generator.ORACLE_REPLACEMENTS if name == "oracle" else ()
             generated = generator.restore_filenames(rows, check, replacements)
-            shipped = (UPGRADE.parent / "releases/1.3.1" / f"00-restore-changelog-filenames.{name}.sql").read_text()
-            self.assertEqual(generated, shipped, name)
+            self.assertIn(generator.restore_changeset(name, generated), generator.RELEASE_131.read_text(), name)
             head, _, rest = generated.partition("\nBEGIN\n")
             updates, _, body = rest.partition("  SELECT COUNT(*) INTO base_present")
             self.assertEqual(check, head + "\nBEGIN\n  SELECT COUNT(*) INTO base_present" + body, name)
@@ -262,10 +270,13 @@ class VersionCheckGeneratorTest(unittest.TestCase):
         generator = load_generator()
         for dialect in ("postgresql", "oracle"):
             generated = generator.catch_up(dialect)
-            shipped = (UPGRADE / "1.2.8-to-1.2.9" / f"01-catch-up.{dialect}.sql").read_text()
+            shipped = (UPGRADE / f"01-catch-up.{dialect}.sql").read_text()
             self.assertEqual(generated, shipped)
             self.assertNotIn("22c_document_export", generated)
-            self.assertIn("STM_LOG orphan count", generated)
+            # 1.3.1 took the STM_LOG foreign keys and their refusal out of step 21, under its released checksum.
+            self.assertNotIn("STM_LOG orphan count", generated)
+            self.assertNotIn("stm_log_fk_", generated.lower())
+            self.assertIn(f"--validCheckSum: {generator.STEP_21_RELEASED[dialect]}\n", generated)
             self.assertIn("Exportar PDF A3 Vertical", generated)
             self.assertEqual(generated.count("INSERT INTO stm_task"), 6)
             self.assertIn("expectedResult:0", generated)
@@ -275,8 +286,8 @@ class VersionCheckGeneratorTest(unittest.TestCase):
                 self.assertIn("pk_on_id <> 1", generated)
 
     def test_oracle_tree_node_active_is_set_only_when_nullable(self) -> None:
-        schema = (UPGRADE / "1.2.9-to-1.3.0" / "02-schema.oracle.sql").read_text()
-        upgrade = (UPGRADE / "db.changelog-upgrade.yaml").read_text()
+        schema = (RELEASES / "1.3.0/from-1.2.9" / "02-schema.oracle.sql").read_text()
+        upgrade = (RELEASES / "1.3.0.yaml").read_text()
         self.assertNotIn("MODIFY (tno_active", schema)
         self.assertIn("upgrade-1.2.9-to-1.3.0-tno-active-oracle", upgrade)
         self.assertIn("column_name = 'TNO_ACTIVE'", upgrade)

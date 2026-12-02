@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type CreatedResource } from '../fixtures';
+import { urls } from '../../ports.mjs';
 
 const ADMIN_JSON = {
   'X-SITMUN-Client': 'admin',
@@ -52,7 +53,7 @@ test.describe('SQL query test API', () => {
       },
     });
     expect(created.status(), await created.text()).toBe(201);
-    const user = await playwright.request.newContext({ baseURL: 'http://localhost:4300' });
+    const user = await playwright.request.newContext({ baseURL: urls.admin });
     try {
       const login = await user.post('/backend/api/authenticate', {
         data: { username, password },

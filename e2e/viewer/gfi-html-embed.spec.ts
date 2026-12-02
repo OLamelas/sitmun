@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { urls } from '../ports.mjs';
 
-const STUB = 'http://127.0.0.1:18093';
+const STUB = urls.wmsStub;
 const FRAME_NAME = 'sitmun-e2e-gfi-embed';
 
 async function nestedFrameUrl(

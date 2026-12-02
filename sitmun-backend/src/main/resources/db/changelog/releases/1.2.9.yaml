@@ -1,0 +1,32 @@
+databaseChangeLog:
+  - property:
+      name: upgrade.defaultLanguage
+      value: ""
+  - changeSet:
+      id: upgrade-version-check-postgresql
+      author: sitmun
+      dbms: postgresql
+      logicalFilePath: db/changelog/upgrade/00-version-check.postgresql.sql
+      changes:
+        - sqlFile:
+            path: 1.2.9/00-version-check.postgresql.sql
+            relativeToChangelogFile: true
+            splitStatements: false
+            stripComments: false
+  - changeSet:
+      id: upgrade-version-check-oracle
+      author: sitmun
+      dbms: oracle
+      logicalFilePath: db/changelog/upgrade/00-version-check.oracle.sql
+      changes:
+        - sqlFile:
+            path: 1.2.9/00-version-check.oracle.sql
+            relativeToChangelogFile: true
+            splitStatements: false
+            stripComments: false
+  - include:
+      file: 1.2.9/01-catch-up.postgresql.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 1.2.9/01-catch-up.oracle.sql
+      relativeToChangelogFile: true

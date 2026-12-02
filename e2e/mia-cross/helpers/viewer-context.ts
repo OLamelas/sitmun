@@ -1,7 +1,8 @@
 import type { Browser, Page } from '@playwright/test';
+import { urls } from '../../ports.mjs';
 
-export const VIEWER_URL = 'http://localhost:4400';
-export const ADMIN_URL = 'http://localhost:4300';
+export const VIEWER_URL = urls.viewer;
+export const ADMIN_URL = urls.admin;
 
 /** Fresh viewer/public context — no admin storageState bleed. */
 export async function withViewerPage(

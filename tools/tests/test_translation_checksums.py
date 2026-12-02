@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MASTER = ROOT / "sitmun-backend/src/main/resources/db/changelog/db.changelog-master.yaml"
-UPGRADE = ROOT / "sitmun-backend/src/main/resources/db/changelog/upgrade/db.changelog-upgrade.yaml"
+MASTER = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0.yaml"
+UPGRADE = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0.yaml"
 
 STORED = {
     MASTER: {
@@ -25,8 +25,6 @@ STORED = {
             "9:6a2237c6f8c57e878734dfb8f633e31f",
             "9:30e9348f5345cd62fa61ba6b921dc2ba",
         ],
-    },
-    UPGRADE: {
         "upgrade-1.2.9-to-1.3.0-codelists-postgresql": [
             "9:d30b7017662e2a31159ef4e1186b15c4",
             "9:d0a5e11f3ac9d3e5c1d296bbad80d0a9",
@@ -84,7 +82,7 @@ class TranslationChecksumTest(unittest.TestCase):
             self.assertNotIn("changelog/01_schema.postgresql.sql", block, changeset_id)
         sql = (
             ROOT
-            / "sitmun-backend/src/main/resources/db/changelog/upgrade/1.2.9-to-1.3.0/08-portuguese-when-absent.postgresql.sql"
+            / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/from-1.2.9/08-portuguese-when-absent.postgresql.sql"
         ).read_text(encoding="utf-8")
         self.assertIn("WHERE NOT EXISTS", sql)
         self.assertIn("'pt-PT'", sql)

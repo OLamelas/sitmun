@@ -2607,9 +2607,6 @@
       "default": null,
       "enforcement": null,
       "length": null,
-      "references": {
-        "column": "STM_APP.APP_ID"
-      },
       "required": false,
       "status": "decided",
       "type": "integer"
@@ -2694,9 +2691,6 @@
       "default": null,
       "enforcement": null,
       "length": null,
-      "references": {
-        "column": "STM_GEOINFO.GEO_ID"
-      },
       "required": false,
       "status": "decided",
       "type": "integer"
@@ -2745,9 +2739,6 @@
       "default": null,
       "enforcement": null,
       "length": null,
-      "references": {
-        "column": "STM_TASK.TAS_ID"
-      },
       "required": false,
       "status": "decided",
       "type": "integer"
@@ -2784,9 +2775,6 @@
       "default": null,
       "enforcement": null,
       "length": null,
-      "references": {
-        "column": "STM_TERRITORY.TER_ID"
-      },
       "required": false,
       "status": "decided",
       "type": "integer"
@@ -2811,9 +2799,6 @@
       "default": null,
       "enforcement": null,
       "length": null,
-      "references": {
-        "column": "STM_USER.USE_ID"
-      },
       "required": false,
       "status": "decided",
       "type": "integer"

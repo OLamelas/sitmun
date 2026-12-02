@@ -330,7 +330,12 @@ class ReleasedFileGateTest(unittest.TestCase):
             root = Path(td)
             _released_repo(root, "v1.3.0")
             master = f"{BACKEND_TREE}/db.changelog-master.yaml"
-            (root / master).write_text("databaseChangeLog:\n  - include: {file: releases/x.sql}\n", encoding="utf-8")
+            (root / BACKEND_TREE / "releases").mkdir()
+            (root / BACKEND_TREE / "releases" / "1.3.1.yaml").write_text("databaseChangeLog: []\n", encoding="utf-8")
+            (root / master).write_text(
+                "databaseChangeLog: []\n  - include:\n      file: releases/1.3.1.yaml\n      relativeToChangelogFile: true\n",
+                encoding="utf-8",
+            )
             self.assertEqual(cci.released_file_violations(root, [BACKEND_TREE], [master], "v1.3.0"), [])
 
     def test_unchanged_content_passes(self) -> None:
@@ -462,6 +467,291 @@ class PrefixAndAllowlistTest(unittest.TestCase):
 """
         self.assertFalse(cci.is_master_xml_pin_only_diff(diff))
         self.assertFalse(cci.is_master_xml_pin_only_diff(""))
+
+
+UPGRADE = "  - include:\n      file: upgrade/db.changelog-upgrade.yaml\n      relativeToChangelogFile: true\n"
+TAGGED_YAML = "databaseChangeLog:\n" + UPGRADE + "  - changeSet:\n      id: baseline\n      author: sitmun\n"
+TAGGED_XML = (
+    '<databaseChangeLog logicalFilePath="master.xml">\n'
+    '  <include file="classpath:/db/changelog/db.changelog-master.yaml"/>\n'
+    '  <include file="changelog/01_data.yaml" relativeToChangelogFile="true"/>\n'
+    "</databaseChangeLog>\n"
+)
+
+
+def _include(name: str) -> str:
+    return f"  - include:\n      file: {name}\n      relativeToChangelogFile: true\n"
+
+
+def _xml(tagged: str, *lines: str) -> str:
+    return tagged.replace("</databaseChangeLog>", "".join(f"{line}\n" for line in lines) + "</databaseChangeLog>")
+
+
+class MasterGateTest(unittest.TestCase):
+    """A released master keeps its lines and only gains releases/<version>.yaml includes."""
+
+    def check(self, tagged: str, current: str, *, xml: bool = False, exists=lambda name: True) -> list[str]:
+        return cci.master_violations(tagged, current, xml=xml, released=(1, 3, 0), exists=exists)
+
+    def test_every_tree_is_checked(self) -> None:
+        self.assertEqual(
+            {
+                "sitmun-backend/src/main/resources/db/changelog",
+                "sitmun-backend/src/test/resources/db/changelog-test",
+                "profiles/showcase/liquibase",
+                "profiles/development/backend/liquibase",
+                "profiles/postgres/liquibase",
+                "profiles/oracle/liquibase",
+            },
+            set(cci.DEFAULT_TREES),
+        )
+
+    def test_appending_version_includes_passes(self) -> None:
+        current = TAGGED_YAML + _include("releases/1.3.1.yaml") + _include("releases/1.4.0.yaml")
+        self.assertEqual([], self.check(TAGGED_YAML, current))
+
+    def test_an_upgrade_include_fails_anywhere(self) -> None:
+        before = TAGGED_YAML.replace(UPGRADE, _include("releases/1.3.1-upgrade.yaml") + UPGRADE)
+        self.assertNotEqual([], self.check(TAGGED_YAML, before))
+        self.assertNotEqual([], self.check(TAGGED_YAML, TAGGED_YAML + _include("releases/1.3.1-upgrade.yaml")))
+
+    def test_editing_or_removing_a_released_line_fails(self) -> None:
+        self.assertNotEqual([], self.check(TAGGED_YAML, TAGGED_YAML.replace("id: baseline", "id: other")))
+        self.assertEqual(1, len(self.check(TAGGED_YAML, TAGGED_YAML.replace("      author: sitmun\n", ""))))
+
+    def test_any_other_added_entry_fails(self) -> None:
+        for added in (
+            _include("loose-new.yaml"),
+            "  - include: {file: releases/1.3.1.yaml}\n",
+            "  - includeAll:\n      path: releases/\n",
+            "  - changeSet:\n      id: 1.3.1-x\n      author: sitmun\n",
+            _include("releases/1.3.1/01-x.yaml"),
+            _include('"releases/1.3.1.yaml"').replace('"', "'") + "      context: dev\n",
+        ):
+            with self.subTest(added=added):
+                self.assertNotEqual([], self.check(TAGGED_YAML, TAGGED_YAML + added))
+
+    def test_a_released_or_unordered_version_fails(self) -> None:
+        self.assertEqual(1, len(self.check(TAGGED_YAML, TAGGED_YAML + _include("releases/1.3.0.yaml"))))
+        current = TAGGED_YAML + _include("releases/1.10.0.yaml") + _include("releases/1.9.0.yaml")
+        self.assertEqual(1, len(self.check(TAGGED_YAML, current)))
+
+    def test_an_include_must_name_an_existing_file(self) -> None:
+        current = TAGGED_YAML + _include("releases/1.3.1.yaml")
+        self.assertEqual(1, len(self.check(TAGGED_YAML, current, exists=lambda name: False)))
+
+    def test_quoted_yaml_paths_pass(self) -> None:
+        current = TAGGED_YAML + _include('"releases/1.3.1.yaml"')
+        self.assertEqual([], self.check(TAGGED_YAML, current))
+
+    def test_xml_master_takes_version_includes_in_any_attribute_order(self) -> None:
+        current = _xml(
+            TAGGED_XML,
+            '  <include file="releases/1.3.1.yaml" relativeToChangelogFile="true"/>',
+            '  <include relativeToChangelogFile="true" file="releases/1.4.0.yaml"/>',
+        )
+        self.assertEqual([], self.check(TAGGED_XML, current, xml=True))
+
+    def test_xml_master_rejects_anything_else(self) -> None:
+        for added in (
+            '  <include relativeToChangelogFile="true" file="changelog/05_new.yaml"/>',
+            '  <includeAll path="changelog/extra/" relativeToChangelogFile="true"/>',
+            '  <changeSet id="x" author="me"/>',
+            '  <include file="releases/1.3.1-upgrade.yaml" relativeToChangelogFile="true"/>',
+            '  <include file="releases/1.3.1.yaml"/>',
+        ):
+            with self.subTest(added=added):
+                self.assertNotEqual([], self.check(TAGGED_XML, _xml(TAGGED_XML, added), xml=True))
+
+    def test_main_checks_a_released_master(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _released_repo(root, "v1.3.0")
+            master = f"{BACKEND_TREE}/db.changelog-master.yaml"
+            (root / master).write_text("databaseChangeLog: []\n  - includeAll:\n      path: x/\n", encoding="utf-8")
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                rc = cci.main(["--repo-root", str(root), "--tree", BACKEND_TREE, "--changed-file", master])
+            self.assertEqual(rc, 1)
+            self.assertIn(master, buf.getvalue())
+
+
+MOVED_OLD = f"{BACKEND_TREE}/baseline/x.sql"
+MOVED_NEW = f"{BACKEND_TREE}/releases/1.3.0/baseline/x.sql"
+SPLIT_MASTER = f"{BACKEND_TREE}/db.changelog-master.yaml"
+SPLIT_UPGRADE = f"{BACKEND_TREE}/upgrade/db.changelog-upgrade.yaml"
+
+
+def _changeset(name: str) -> str:
+    return f"  - changeSet:\n      id: {name}\n      author: sitmun\n"
+
+
+def _move(root: Path, old: str, new: str, content: str | None = None) -> None:
+    (root / new).parent.mkdir(parents=True, exist_ok=True)
+    (root / new).write_text((root / old).read_text(encoding="utf-8") if content is None else content, encoding="utf-8")
+    (root / old).unlink()
+
+
+def _split_repo(root: Path) -> None:
+    """A v1.3.0 with changesets in the master and the upgrade changelog, then split by version."""
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "t@example.org")
+    _git(root, "config", "user.name", "t")
+    (root / SPLIT_UPGRADE).parent.mkdir(parents=True)
+    (root / SPLIT_MASTER).write_text("databaseChangeLog:\n" + _changeset("baseline") + _changeset("fix"), encoding="utf-8")
+    (root / SPLIT_UPGRADE).write_text("databaseChangeLog:\n" + _changeset("check") + _changeset("hop"), encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "release")
+    _git(root, "tag", "-a", "v1.3.0", "-m", "v1.3.0")
+    (root / SPLIT_UPGRADE).unlink()
+    releases = root / BACKEND_TREE / "releases"
+    releases.mkdir()
+    (releases / "1.2.9.yaml").write_text("databaseChangeLog:\n" + _changeset("check"), encoding="utf-8")
+    (releases / "1.3.0.yaml").write_text(
+        "databaseChangeLog:\n" + _changeset("hop") + _changeset("baseline") + _changeset("fix"), encoding="utf-8"
+    )
+    (root / SPLIT_MASTER).write_text(
+        "databaseChangeLog:\n  # One entry per version.\n" + _include("releases/1.2.9.yaml") + _include("releases/1.3.0.yaml"),
+        encoding="utf-8",
+    )
+
+
+class MovedLayoutGateTest(unittest.TestCase):
+    """1.3.1 moved the v1.3.0 files under releases/ and split two changelogs by version."""
+
+    def check(self, root: Path, *changed: str) -> list[str]:
+        return cci.released_file_violations(root, [BACKEND_TREE], list(changed), "v1.3.0")
+
+    def test_a_moved_path_pairs_with_its_v130_path_from_either_side(self) -> None:
+        self.assertEqual(cci.moved_pair(MOVED_OLD), (MOVED_OLD, MOVED_NEW))
+        self.assertEqual(cci.moved_pair(MOVED_NEW), (MOVED_OLD, MOVED_NEW))
+        self.assertEqual(
+            cci.moved_pair(f"{BACKEND_TREE}/releases/1.2.9/01-catch-up.oracle.sql"),
+            (f"{BACKEND_TREE}/upgrade/1.2.8-to-1.2.9/01-catch-up.oracle.sql", f"{BACKEND_TREE}/releases/1.2.9/01-catch-up.oracle.sql"),
+        )
+        for rel in (f"{BACKEND_TREE}/releases/1.3.1.yaml", "profiles/showcase/liquibase/baseline/x.sql"):
+            with self.subTest(rel=rel):
+                self.assertIsNone(cci.moved_pair(rel))
+
+    def test_a_released_master_follows_the_moved_files(self) -> None:
+        tagged = "      - sqlFile:\n          path: db/changelog/baseline/01-schema.h2.sql\n      file: baseline/x.yaml\n"
+        self.assertEqual(
+            cci.follow_moves(tagged),
+            "      - sqlFile:\n          path: db/changelog/releases/1.3.0/baseline/01-schema.h2.sql\n      file: baseline/x.yaml\n",
+        )
+
+    def test_a_moved_file_with_its_v130_content_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _released_repo(root, "v1.3.0")
+            _move(root, MOVED_OLD, MOVED_NEW)
+            self.assertEqual(self.check(root, MOVED_OLD, MOVED_NEW), [])
+
+    def test_a_moved_file_with_other_content_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _released_repo(root, "v1.3.0")
+            _move(root, MOVED_OLD, MOVED_NEW, "--changeset sitmun:1\nedited\n")
+            self.assertEqual(self.check(root, MOVED_NEW), [f"moved:{MOVED_OLD}:{MOVED_NEW}"])
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                rc = cci.main(["--repo-root", str(root), "--tree", BACKEND_TREE, "--changed-file", MOVED_NEW])
+            self.assertEqual(rc, 1)
+            self.assertIn(f"{MOVED_NEW} (was {MOVED_OLD})", buf.getvalue())
+
+    def test_a_moved_file_may_gain_only_a_master_xml_pin(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _released_repo(root, "v1.3.0")
+            _move(root, MOVED_OLD, MOVED_NEW, "--changeset sitmun:1 logicalFilePath:master.xml\n")
+            with patch("sys.stdout", io.StringIO()):
+                rc = cci.main(["--repo-root", str(root), "--tree", BACKEND_TREE, "--changed-file", MOVED_NEW])
+            self.assertEqual(rc, 0)
+
+    def test_a_copy_left_at_the_v130_path_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _released_repo(root, "v1.3.0")
+            (root / MOVED_NEW).parent.mkdir(parents=True)
+            (root / MOVED_NEW).write_text((root / MOVED_OLD).read_text(encoding="utf-8"), encoding="utf-8")
+            self.assertEqual(self.check(root, MOVED_NEW), [f"{MOVED_OLD}: still present beside {MOVED_NEW}"])
+
+    def test_a_split_that_keeps_every_changeset_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _split_repo(root)
+            self.assertEqual(self.check(root, SPLIT_MASTER, SPLIT_UPGRADE, f"{BACKEND_TREE}/releases/1.3.0.yaml"), [])
+
+    def test_a_split_that_loses_a_changeset_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _split_repo(root)
+            (root / BACKEND_TREE / "releases" / "1.3.0.yaml").write_text(
+                "databaseChangeLog:\n" + _changeset("baseline") + _changeset("fix"), encoding="utf-8"
+            )
+            self.assertEqual(
+                self.check(root, f"{BACKEND_TREE}/releases/1.3.0.yaml"),
+                [f"{SPLIT_UPGRADE}: changeset hop is in neither releases/1.2.9.yaml nor releases/1.3.0.yaml"],
+            )
+
+    def test_the_split_master_holds_only_ordered_existing_version_includes(self) -> None:
+        head = "databaseChangeLog:\n"
+        for name, body in (
+            ("a changeset", head + _include("releases/1.2.9.yaml") + _include("releases/1.3.0.yaml") + _changeset("late")),
+            ("unordered", head + _include("releases/1.3.0.yaml") + _include("releases/1.2.9.yaml")),
+            ("missing file", head + _include("releases/1.2.9.yaml") + _include("releases/1.3.0.yaml") + _include("releases/1.3.1.yaml")),
+            ("not a version file", head + _include("releases/1.2.9.yaml") + _include("releases/1.3.0/x.yaml")),
+        ):
+            with self.subTest(master=name), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                _split_repo(root)
+                (root / SPLIT_MASTER).write_text(body, encoding="utf-8")
+                problems = self.check(root, SPLIT_MASTER)
+                self.assertNotEqual(problems, [])
+                self.assertTrue(all(p.startswith(SPLIT_MASTER + ": ") for p in problems), problems)
+
+
+class RewrittenChangesetGateTest(unittest.TestCase):
+    """A released changeset may be rewritten only when it is listed and keeps its released checksum."""
+
+    BEFORE = "--liquibase formatted sql\n--changeset sitmun:a dbms:postgresql\nSELECT 1;\n--changeset sitmun:b dbms:postgresql\nSELECT 2;\n"
+    PIN = "--validCheckSum: 9:372c7294b1351a4b7eb059064432aab4\n"
+
+    def after(self, a: str = "SELECT 1;\n", b: str = "SELECT 2;\n") -> str:
+        return (
+            "--liquibase formatted sql\n--changeset sitmun:a dbms:postgresql logicalFilePath:master.xml\n"
+            f"{a}--changeset sitmun:b dbms:postgresql logicalFilePath:master.xml\n{b}"
+        )
+
+    def test_the_master_xml_pin_alone_is_not_a_rewrite(self) -> None:
+        self.assertEqual(cci.rewrite_violations(self.BEFORE, self.after(), ()), [])
+
+    def test_a_listed_changeset_with_its_released_checksum_passes(self) -> None:
+        self.assertEqual(cci.rewrite_violations(self.BEFORE, self.after(b=self.PIN + "SELECT 3;\n"), ("b",)), [])
+
+    def test_a_listed_changeset_without_its_released_checksum_fails(self) -> None:
+        self.assertEqual(
+            cci.rewrite_violations(self.BEFORE, self.after(b="SELECT 3;\n"), ("b",)),
+            ["changeset b changed without a --validCheckSum line for its released checksum"],
+        )
+
+    def test_an_unlisted_changeset_fails_even_with_a_checksum(self) -> None:
+        self.assertEqual(
+            cci.rewrite_violations(self.BEFORE, self.after(a=self.PIN + "SELECT 9;\n"), ("b",)),
+            ["changeset a changed and is not listed in REWRITTEN"],
+        )
+
+    def test_removing_or_adding_a_changeset_fails(self) -> None:
+        gone = "--liquibase formatted sql\n--changeset sitmun:a dbms:postgresql\nSELECT 1;\n--changeset sitmun:c\nSELECT 3;\n"
+        self.assertEqual(
+            cci.rewrite_violations(self.BEFORE, gone, ("b",)), ["changeset b was removed", "changeset c was added"]
+        )
+
+    def test_the_shipped_rewrites_keep_their_released_checksums(self) -> None:
+        for path, names in cci.REWRITTEN.items():
+            text = (Path(__file__).resolve().parents[2] / path).read_text(encoding="utf-8")
+            for name in names:
+                self.assertRegex(cci.sql_blocks(text)[name], r"(?m)^--validCheckSum: 9:[0-9a-f]{32}$", name)
 
 
 if __name__ == "__main__":

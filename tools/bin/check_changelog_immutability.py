@@ -9,18 +9,28 @@ not on the diff base, master files, and the seed paths in TREE_ALLOWLIST.
 Everything else with a lower number fails.
 
 Once a vMAJOR.MINOR.PATCH tag exists, a file in a checked tree that exists at
-the newest such tag must keep that tag's content, whatever its name. Master
-files may still change, so a release can include new files.
+the newest such tag must keep that tag's content, whatever its name. A master
+from that tag keeps every line and only gains `releases/<version>.yaml`
+includes for versions after the tag (docs/database-changelogs.md).
+
+1.3.1 moved the shipped v1.3.0 files into `releases/1.2.9/` and
+`releases/1.3.0/` (MOVED). A moved file keeps its v1.3.0 content at its new
+path. The shipped master and `upgrade/db.changelog-upgrade.yaml` were split
+into `releases/1.2.9.yaml` and `releases/1.3.0.yaml`, which keep every
+changeset id; the upgrade jobs check their checksums. Drop MOVED and SPLIT
+once a tag holds the new paths.
 """
 
 from __future__ import annotations
 
 import argparse
+import difflib
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 INCLUDE_XML = re.compile(r"<include\s+file=\"([^\"]+)\"")
 INCLUDE_YAML = re.compile(r"^\s+file:\s+(\S+)", re.M)
@@ -30,7 +40,11 @@ RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 
 DEFAULT_TREES = (
     "sitmun-backend/src/main/resources/db/changelog",
+    "sitmun-backend/src/test/resources/db/changelog-test",
     "profiles/showcase/liquibase",
+    "profiles/development/backend/liquibase",
+    "profiles/postgres/liquibase",
+    "profiles/oracle/liquibase",
 )
 
 TREE_ALLOWLIST: dict[str, tuple[str, ...]] = {
@@ -66,6 +80,40 @@ TREE_ALLOWLIST: dict[str, tuple[str, ...]] = {
 }
 
 MASTER_NAMES = frozenset({"master.xml", "db.changelog-master.yaml"})
+
+SHIPPED_TREE = "sitmun-backend/src/main/resources/db/changelog"
+# v1.3.0 path prefix -> path prefix since 1.3.1, inside SHIPPED_TREE.
+MOVED = (
+    ("upgrade/1.2.9-to-1.3.0/", "releases/1.3.0/from-1.2.9/"),
+    ("upgrade/1.2.8-to-1.2.9/", "releases/1.2.9/"),
+    ("upgrade/00-version-check.", "releases/1.2.9/00-version-check."),
+    ("baseline/", "releases/1.3.0/baseline/"),
+    ("service-check-observed-timestamptz.", "releases/1.3.0/service-check-observed-timestamptz."),
+    ("setup-language-configured.", "releases/1.3.0/setup-language-configured."),
+    ("literal-translation-value-pkey.", "releases/1.3.0/literal-translation-value-pkey."),
+)
+# Released changesets that 1.3.1 rewrote, by file since 1.3.1. Each keeps its released checksum in a
+# validCheckSum line, so a database that ran the released SQL still validates, and a later changeset
+# brings every database to the same state. See "Rewriting a released changeset" in docs/database-changelogs.md.
+REWRITTEN = {
+    f"{SHIPPED_TREE}/releases/1.2.9/01-catch-up.postgresql.sql": ("upgrade-1.2.8-to-1.2.9-21-postgresql",),
+    f"{SHIPPED_TREE}/releases/1.2.9/01-catch-up.oracle.sql": ("upgrade-1.2.8-to-1.2.9-21-oracle",),
+}
+SQL_BLOCK = re.compile(r"^--changeset \S+?:(\S+)", re.M)
+SPLIT = ("db.changelog-master.yaml", "upgrade/db.changelog-upgrade.yaml")
+SPLIT_INTO = ("releases/1.2.9.yaml", "releases/1.3.0.yaml")
+CHANGESET_ID = re.compile(r"^      id:\s*(\S+)\s*$", re.M)
+
+VERSION_FILE = re.compile(r"^releases/(\d+\.\d+\.\d+)\.yaml$")
+YAML_ADDED = (
+    ("include", re.compile(r"^  - include:\s*$")),
+    ("file", re.compile(r"^      file:\s*([\"']?)(\S+?)\1\s*$")),
+    ("relative", re.compile(r"^      relativeToChangelogFile:\s*true\s*$")),
+    ("note", re.compile(r"^\s*(#.*)?$")),
+)
+XML_INCLUDE_LINE = re.compile(r"^\s*<include\s+([^>]*?)\s*/>\s*$")
+XML_ATTR = re.compile(r'(\w+)="([^"]*)"')
+XML_NOTE = re.compile(r"^\s*(<!--.*-->)?\s*$")
 
 
 @dataclass(frozen=True)
@@ -288,13 +336,151 @@ def latest_release_tag(repo_root: Path) -> str | None:
     return next((t for t in listed.stdout.split() if RELEASE_TAG.match(t)), None)
 
 
+def version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _added_includes(lines: list[str], *, xml: bool) -> tuple[list[tuple[int, str]], list[str]]:
+    """Version files named by added master lines, and the added lines that are not allowed."""
+    files: list[tuple[int, str]] = []
+    bad: list[str] = []
+    entries = 0
+    for index, line in lines:
+        if xml:
+            match = XML_INCLUDE_LINE.match(line)
+            attrs = dict(XML_ATTR.findall(match.group(1))) if match else {}
+            if match and set(attrs) == {"file", "relativeToChangelogFile"} and attrs["relativeToChangelogFile"] == "true":
+                files.append((index, attrs["file"]))
+            elif not XML_NOTE.match(line):
+                bad.append(line.strip())
+            continue
+        kind = next((name for name, pattern in YAML_ADDED if pattern.match(line)), None)
+        if kind == "include":
+            entries += 1
+        elif kind == "file":
+            files.append((index, YAML_ADDED[1][1].match(line).group(2)))
+        elif kind is None:
+            bad.append(line.strip())
+    if not xml and entries != len(files):
+        bad.append(f"{entries} include entries for {len(files)} file lines")
+    return files, bad
+
+
+def master_violations(
+    tagged: str, current: str, *, xml: bool, released: tuple[int, ...], exists: Callable[[str], bool]
+) -> list[str]:
+    """Why a master from the release tag breaks the policy; empty when it only gained version includes."""
+    old, new = tagged.splitlines(), current.splitlines()
+    problems: list[str] = []
+    added: list[tuple[int, str]] = []
+    kept: list[int] = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if op in ("replace", "delete"):
+            problems.extend(f"released line changed or removed: {line.strip()}" for line in old[i1:i2])
+        if op in ("replace", "insert"):
+            added.extend((j, new[j]) for j in range(j1, j2))
+        if op == "equal":
+            kept.extend(j for j in range(j1, j2) if new[j].strip() and not new[j].strip().startswith("</"))
+    files, bad = _added_includes(added, xml=xml)
+    problems.extend(f"only releases/<version>.yaml includes may be added: {line}" for line in bad)
+    last_kept = max(kept, default=-1)
+    versions: list[tuple[int, ...]] = []
+    for index, name in files:
+        match = VERSION_FILE.match(name)
+        if not match:
+            problems.append(f"{name}: not releases/<version>.yaml")
+            continue
+        version = version_key(match.group(1))
+        if index < last_kept:
+            problems.append(f"{name}: goes after every released entry")
+        if version <= released:
+            problems.append(f"{name}: {match.group(1)} is already released")
+        if not exists(name):
+            problems.append(f"{name}: no such file")
+        versions.append(version)
+    if versions != sorted(set(versions)):
+        problems.append("version includes are not in ascending order")
+    return problems
+
+
+def moved_pair(rel: str) -> tuple[str, str] | None:
+    """(v1.3.0 path, current path) when rel is either side of a MOVED file."""
+    if not rel.startswith(SHIPPED_TREE + "/"):
+        return None
+    inner = rel[len(SHIPPED_TREE) + 1 :]
+    for old, new in MOVED:
+        if inner.startswith(new):
+            return f"{SHIPPED_TREE}/{old}{inner[len(new):]}", rel
+        if inner.startswith(old):
+            return rel, f"{SHIPPED_TREE}/{new}{inner[len(old):]}"
+    return None
+
+
+def follow_moves(master: str) -> str:
+    """A released master with its `path: db/changelog/...` lines pointed at the MOVED files."""
+    lines = []
+    for line in master.splitlines(keepends=True):
+        if line.lstrip().startswith("path: db/changelog/"):
+            for old, new in MOVED:
+                line = line.replace(f"path: db/changelog/{old}", f"path: db/changelog/{new}")
+        lines.append(line)
+    return "".join(lines)
+
+
+def split_violations(repo_root: Path, tag: str) -> list[str]:
+    """Why the split of the v1.3.0 master and upgrade changelog breaks the policy."""
+    tree = repo_root / SHIPPED_TREE
+    problems: list[str] = []
+    now = "".join((tree / name).read_text(encoding="utf-8") for name in SPLIT_INTO if (tree / name).is_file())
+    present = set(CHANGESET_ID.findall(now))
+    for name in SPLIT:
+        shipped = subprocess.run(
+            ["git", "show", f"{tag}:{SHIPPED_TREE}/{name}"], cwd=repo_root, capture_output=True, text=True, check=False
+        )
+        problems.extend(
+            f"{SHIPPED_TREE}/{name}: changeset {i} is in neither {SPLIT_INTO[0]} nor {SPLIT_INTO[1]}"
+            for i in CHANGESET_ID.findall(shipped.stdout)
+            if i not in present
+        )
+    master = (tree / "db.changelog-master.yaml").read_text(encoding="utf-8")
+    files, bad = _added_includes(list(enumerate(master.splitlines()[1:])), xml=False)
+    names = [name for _, name in files]
+    problems.extend(f"{SHIPPED_TREE}/db.changelog-master.yaml: only releases/<version>.yaml includes: {line}" for line in bad)
+    problems.extend(
+        f"{SHIPPED_TREE}/db.changelog-master.yaml: {name}: not an existing releases/<version>.yaml"
+        for name in names
+        if not VERSION_FILE.match(name) or not (tree / name).is_file()
+    )
+    versions = [version_key(m.group(1)) for name in names if (m := VERSION_FILE.match(name))]
+    if versions != sorted(set(versions)):
+        problems.append(f"{SHIPPED_TREE}/db.changelog-master.yaml: version includes are not in ascending order")
+    return problems
+
+
 def released_file_violations(
     repo_root: Path, tree_rels: list[str], changed_files: list[str], tag: str
 ) -> list[str]:
     prefixes = [t.rstrip("/") + "/" for t in tree_rels]
     violations: list[str] = []
-    for rel in sorted({f.replace("\\", "/") for f in changed_files if f}):
-        if not any(rel.startswith(p) for p in prefixes) or Path(rel).name in MASTER_NAMES:
+    split = {f"{SHIPPED_TREE}/{name}" for name in SPLIT + SPLIT_INTO}
+    changed = sorted({f.replace("\\", "/") for f in changed_files if f})
+    if split & set(changed) and (repo_root / SHIPPED_TREE / SPLIT_INTO[0]).is_file():
+        violations.extend(split_violations(repo_root, tag))
+    for rel in changed:
+        if not any(rel.startswith(p) for p in prefixes):
+            continue
+        if rel in split and (repo_root / SHIPPED_TREE / SPLIT_INTO[0]).is_file():
+            continue
+        pair = moved_pair(rel)
+        if pair and (repo_root / pair[1]).is_file():
+            old, new = pair
+            shipped = subprocess.run(["git", "show", f"{tag}:{old}"], cwd=repo_root, capture_output=True, check=False)
+            if shipped.returncode != 0:
+                continue
+            if (repo_root / old).is_file():
+                violations.append(f"{old}: still present beside {new}")
+            elif (repo_root / new).read_bytes() != shipped.stdout:
+                violations.append(f"moved:{old}:{new}")
             continue
         shipped = subprocess.run(
             ["git", "show", f"{tag}:{rel}"], cwd=repo_root, capture_output=True, check=False
@@ -302,9 +488,41 @@ def released_file_violations(
         if shipped.returncode != 0:
             continue
         current = repo_root / rel
-        if not current.is_file() or current.read_bytes() != shipped.stdout:
+        if Path(rel).name in MASTER_NAMES and current.is_file():
+            problems = master_violations(
+                follow_moves(shipped.stdout.decode("utf-8")),
+                current.read_text(encoding="utf-8"),
+                xml=rel.endswith(".xml"),
+                released=version_key(tag[1:]),
+                exists=lambda name, base=current.parent: (base / name).is_file(),
+            )
+            violations.extend(f"{rel}: {problem}" for problem in problems)
+        elif not current.is_file() or current.read_bytes() != shipped.stdout:
             violations.append(rel)
     return violations
+
+
+def sql_blocks(text: str) -> dict[str, str]:
+    """Each changeset of a formatted-SQL file by id, without the logicalFilePath pin 1.3.1 added."""
+    parts = SQL_BLOCK.split(text)
+    return {
+        parts[i]: parts[i + 1].replace(MASTER_XML_PIN, "", 1) for i in range(1, len(parts), 2)
+    }
+
+
+def rewrite_violations(before: str, after: str, allowed: tuple[str, ...]) -> list[str]:
+    """Why a released file with rewritten changesets breaks the policy; empty when only `allowed` changed, each pinned."""
+    old, new = sql_blocks(before), sql_blocks(after)
+    problems = [f"changeset {name} was removed" for name in old if name not in new]
+    problems += [f"changeset {name} was added" for name in new if name not in old]
+    for name in old:
+        if name not in new or old[name] == new[name]:
+            continue
+        if name not in allowed:
+            problems.append(f"changeset {name} changed and is not listed in REWRITTEN")
+        elif not re.search(r"^--validCheckSum: 9:[0-9a-f]{32}$", new[name], re.M):
+            problems.append(f"changeset {name} changed without a --validCheckSum line for its released checksum")
+    return problems
 
 
 def git_changed_files(repo_root: Path, base: str | None) -> list[str]:
@@ -385,9 +603,24 @@ def main(argv: list[str] | None = None) -> int:
         tree_rels = [posix_rel(t, repo_root) for t in trees if t.is_dir()]
         released = []
         for rel in released_file_violations(repo_root, tree_rels, changed, tag):
-            diff = subprocess.run(
-                ["git", "diff", tag, "--", rel], cwd=repo_root, capture_output=True, text=True, check=False
-            ).stdout
+            if ": " in rel:
+                released.append(rel)
+                continue
+            if rel.startswith("moved:"):
+                _, old, new = rel.split(":")
+                before = subprocess.run(
+                    ["git", "show", f"{tag}:{old}"], cwd=repo_root, capture_output=True, text=True, check=False
+                ).stdout
+                after = (repo_root / new).read_text(encoding="utf-8")
+                diff = "\n".join(difflib.unified_diff(before.splitlines(), after.splitlines(), old, new, lineterm=""))
+                if new in REWRITTEN:
+                    released.extend(f"{new}: {problem}" for problem in rewrite_violations(before, after, REWRITTEN[new]))
+                    continue
+                rel = f"{new} (was {old})"
+            else:
+                diff = subprocess.run(
+                    ["git", "diff", tag, "--", rel], cwd=repo_root, capture_output=True, text=True, check=False
+                ).stdout
             if not (is_valid_checksum_only_diff(diff) or is_master_xml_pin_only_diff(diff)):
                 released.append(rel)
 
@@ -401,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
         if kept:
             print()
         print(f"Liquibase immutability: these files shipped in {tag}. Do not edit or delete them.")
-        print("Add a new file under db/changelog/releases/ and include it from the master.")
+        print("Add a changeset to releases/<version>.yaml of that tree instead (docs/database-changelogs.md).")
         print()
         for rel in released:
             print(f"  {rel}")

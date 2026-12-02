@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = ROOT / "tools/seed-data/baseline"
-BASELINE = ROOT / "sitmun-backend/src/main/resources/db/changelog/baseline"
+BASELINE = ROOT / "sitmun-backend/src/main/resources/db/changelog/releases/1.3.0/baseline"
 GENERATOR = ROOT / "tools/bin/generate_baseline_seed.py"
 
 

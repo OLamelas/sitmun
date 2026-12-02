@@ -3,9 +3,9 @@
  * Local WMTS stub for Playwright (Background Map GEO 1/2 layer names topo / orto).
  */
 import { createServer } from 'node:http';
+import { urls } from '../ports.mjs';
 
-const HOST = '127.0.0.1';
-const PORT = 18094;
+const { hostname: HOST, port: PORT } = new URL(urls.wmtsStub);
 
 const CAPABILITIES = `<?xml version="1.0" encoding="UTF-8"?>
 <Capabilities xmlns="http://www.opengis.net/wmts/1.0"
@@ -21,12 +21,12 @@ const CAPABILITIES = `<?xml version="1.0" encoding="UTF-8"?>
   <!-- API-SITNA reads OperationsMetadata to pick the request encoding. -->
   <ows:OperationsMetadata>
     <ows:Operation name="GetCapabilities">
-      <ows:DCP><ows:HTTP><ows:Get xlink:href="http://${HOST}:${PORT}/wmts?">
+      <ows:DCP><ows:HTTP><ows:Get xlink:href="${urls.wmtsStub}/wmts?">
         <ows:Constraint name="GetEncoding"><ows:AllowedValues><ows:Value>KVP</ows:Value></ows:AllowedValues></ows:Constraint>
       </ows:Get></ows:HTTP></ows:DCP>
     </ows:Operation>
     <ows:Operation name="GetTile">
-      <ows:DCP><ows:HTTP><ows:Get xlink:href="http://${HOST}:${PORT}/wmts?">
+      <ows:DCP><ows:HTTP><ows:Get xlink:href="${urls.wmtsStub}/wmts?">
         <ows:Constraint name="GetEncoding"><ows:AllowedValues><ows:Value>KVP</ows:Value></ows:AllowedValues></ows:Constraint>
       </ows:Get></ows:HTTP></ows:DCP>
     </ows:Operation>
@@ -42,8 +42,12 @@ const CAPABILITIES = `<?xml version="1.0" encoding="UTF-8"?>
       <TileMatrixSetLink>
         <TileMatrixSet>EPSG:25831</TileMatrixSet>
       </TileMatrixSetLink>
+      <!-- MBTiles downloads only Web Mercator grids (#321); the mobile suites use topo. -->
+      <TileMatrixSetLink>
+        <TileMatrixSet>EPSG:3857</TileMatrixSet>
+      </TileMatrixSetLink>
       <ResourceURL format="image/png" resourceType="tile"
-        template="http://${HOST}:${PORT}/wmts/tile/topo/{TileMatrix}/{TileCol}/{TileRow}.png"/>
+        template="${urls.wmtsStub}/wmts/tile/topo/{TileMatrix}/{TileCol}/{TileRow}.png"/>
     </Layer>
     <Layer>
       <ows:Title>orto</ows:Title>
@@ -56,7 +60,7 @@ const CAPABILITIES = `<?xml version="1.0" encoding="UTF-8"?>
         <TileMatrixSet>EPSG:25831</TileMatrixSet>
       </TileMatrixSetLink>
       <ResourceURL format="image/png" resourceType="tile"
-        template="http://${HOST}:${PORT}/wmts/tile/orto/{TileMatrix}/{TileCol}/{TileRow}.png"/>
+        template="${urls.wmtsStub}/wmts/tile/orto/{TileMatrix}/{TileCol}/{TileRow}.png"/>
     </Layer>
     <Layer>
       <ows:Title>E2E Layer</ows:Title>
@@ -69,7 +73,21 @@ const CAPABILITIES = `<?xml version="1.0" encoding="UTF-8"?>
         <TileMatrixSet>EPSG:25831</TileMatrixSet>
       </TileMatrixSetLink>
       <ResourceURL format="image/png" resourceType="tile"
-        template="http://${HOST}:${PORT}/wmts/tile/e2e-layer/{TileMatrix}/{TileCol}/{TileRow}.png"/>
+        template="${urls.wmtsStub}/wmts/tile/e2e-layer/{TileMatrix}/{TileCol}/{TileRow}.png"/>
+    </Layer>
+    <!-- Web Mercator only: a WMTS background whose grid differs from the map CRS (#380). -->
+    <Layer>
+      <ows:Title>merc</ows:Title>
+      <ows:Identifier>merc</ows:Identifier>
+      <Style isDefault="true">
+        <ows:Identifier>default</ows:Identifier>
+      </Style>
+      <Format>image/png</Format>
+      <TileMatrixSetLink>
+        <TileMatrixSet>EPSG:3857</TileMatrixSet>
+      </TileMatrixSetLink>
+      <ResourceURL format="image/png" resourceType="tile"
+        template="${urls.wmtsStub}/wmts/tile/merc/{TileMatrix}/{TileCol}/{TileRow}.png"/>
     </Layer>
     <TileMatrixSet>
       <ows:Identifier>EPSG:25831</ows:Identifier>
@@ -94,6 +112,28 @@ const CAPABILITIES = `<?xml version="1.0" encoding="UTF-8"?>
         <MatrixHeight>2</MatrixHeight>
       </TileMatrix>
     </TileMatrixSet>
+    <TileMatrixSet>
+      <ows:Identifier>EPSG:3857</ows:Identifier>
+      <ows:SupportedCRS>urn:ogc:def:crs:EPSG::3857</ows:SupportedCRS>
+      <TileMatrix>
+        <ows:Identifier>EPSG:3857:0</ows:Identifier>
+        <ScaleDenominator>559082264.0287178</ScaleDenominator>
+        <TopLeftCorner>-20037508.3427892 20037508.3427892</TopLeftCorner>
+        <TileWidth>256</TileWidth>
+        <TileHeight>256</TileHeight>
+        <MatrixWidth>1</MatrixWidth>
+        <MatrixHeight>1</MatrixHeight>
+      </TileMatrix>
+      <TileMatrix>
+        <ows:Identifier>EPSG:3857:1</ows:Identifier>
+        <ScaleDenominator>279541132.0143589</ScaleDenominator>
+        <TopLeftCorner>-20037508.3427892 20037508.3427892</TopLeftCorner>
+        <TileWidth>256</TileWidth>
+        <TileHeight>256</TileHeight>
+        <MatrixWidth>2</MatrixWidth>
+        <MatrixHeight>2</MatrixHeight>
+      </TileMatrix>
+    </TileMatrixSet>
   </Contents>
 </Capabilities>
 `;
@@ -109,9 +149,9 @@ function fail(message) {
 }
 
 const server = createServer((req, res) => {
-  // The viewer suite loads the stub from the browser (localhost:4400), a different origin.
+  // The viewer suite loads the stub from the browser on the viewer origin.
   res.setHeader('Access-Control-Allow-Origin', '*');
-  const url = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
+  const url = new URL(req.url ?? '/', urls.wmtsStub);
   if (req.method === 'GET' && url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
@@ -141,7 +181,7 @@ const server = createServer((req, res) => {
 
 server.on('error', (error) => fail(`Failed to bind ${HOST}:${PORT}: ${error.message}`));
 server.listen(PORT, HOST, () => {
-  console.error(`[e2e-wmts-stub] listening on http://${HOST}:${PORT}`);
+  console.error(`[e2e-wmts-stub] listening on ${urls.wmtsStub}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {

@@ -197,7 +197,7 @@ test.describe('Templates + language.default i18n cluster', () => {
         element: plantilla.id,
         column: 'Task.name',
         translation: i18nName,
-        language: `http://localhost:18080/api/languages/${overlayLangId}`,
+        language: `http://localhost/api/languages/${overlayLangId}`,
       },
     });
     expect(translationCreate.ok(), await translationCreate.text()).toBeTruthy();

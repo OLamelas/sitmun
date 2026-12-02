@@ -1,9 +1,10 @@
 import { test, expect } from '../fixtures';
 import { waitForFormReady } from '../helpers/form';
+import { urls } from '../../ports.mjs';
 
 const ADMIN_HEADERS = { 'X-SITMUN-Client': 'admin', 'Content-Type': 'application/json' };
 // Served by e2e/scripts/e2e-wms-stub.mjs: an XML Schema with no `xsd:` prefix, as INSPIRE servers send.
-const INSPIRE_WFS_URL = 'http://127.0.0.1:18093/wfs-inspire';
+const INSPIRE_WFS_URL = `${urls.wmsStub}/wfs-inspire`;
 const TYPE_NAME = 'e2e_inspire_point';
 const FEATURE_INFORMATION_TAB = 'Feature information';
 
@@ -42,7 +43,7 @@ test.describe('Layer form feature information', () => {
         queryableFeatureEnabled: false,
         useAllStyles: false,
         blocked: false,
-        service: `http://localhost:18080/api/services/${serviceId}`,
+        service: `http://localhost/api/services/${serviceId}`,
       },
     });
     expect(layer.ok(), `create layer: ${layer.status()} ${await layer.text()}`).toBeTruthy();

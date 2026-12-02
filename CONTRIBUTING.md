@@ -13,6 +13,6 @@ Work happens in [sitmun/sitmun](https://github.com/sitmun/sitmun).
 
 Frontend lint must report 0 problems. Warnings fail admin and viewer lint. Mobile Jest tests and production builds run in `ci-gate`.
 
-Run tests from the module you change. Root Playwright suites are `pnpm run e2e`, `pnpm run e2e:viewer`, `pnpm run e2e:mia-cross`, `pnpm run e2e:application-contact`, and `pnpm run e2e:mobile:web`. Those suites share port `18080`, so run one at a time.
+Run tests from the module you change. Root Playwright suites are `pnpm run e2e`, `pnpm run e2e:viewer`, `pnpm run e2e:mia-cross`, `pnpm run e2e:application-contact`, and `pnpm run e2e:mobile:web`. Run one suite at a time per checkout. Two checkouts can run suites at once with different `SITMUN_E2E_PORT_OFFSET` values; see [e2e/README.md](e2e/README.md#owned-ports).
 
 Node is the root `.nvmrc`. pnpm is `packageManager` in the root `package.json`. Shared JavaScript versions are the root `pnpm-workspace.yaml` catalog. mise reads both files and is optional. CI uses `node-version-file: .nvmrc` and `pnpm/action-setup`, then `pnpm ci`.

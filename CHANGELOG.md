@@ -10,15 +10,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Stack
 
+- **E2E**: `gfi-shared-service-parameters.spec.ts` checks that one identify over two layers of one service, one with its own `CQL_FILTER`, asks each layer on its own proxy address, gets both answers, and sends the filter only with its layer ([#202](https://github.com/sitmun/sitmun/issues/202)). Since 1.3.0 the viewer no longer joins them on the shared service address, which the proxy refused with 403.
 - **CI**: An upgrade from 1.3.0 runs on PostgreSQL 12, PostgreSQL 16, and Oracle 23ai. It installs the published 1.3.0 backend image, then checks that this tree's backend starts on that database and that every 1.3.0 changeset keeps its checksum.
+- **MIA**: A More Info Advanced child task can map `clickX` and `clickY`, the map coordinates of the identify click. `e2e/viewer/mia-sql-coordinates.spec.ts` binds them in a SQL child ([#359](https://github.com/sitmun/sitmun/issues/359)).
+- **E2E**: `viewer-embedded` opens the embedded map without login, in a cross-origin `iframe`, and for a non-public app; the map now uses the address language ([#416](https://github.com/sitmun/sitmun/issues/416)). See `sitmun-viewer/CHANGELOG.md`.
+- **Database**: [docs/database-changelogs.md](docs/database-changelogs.md) sets one policy for Liquibase changes after 1.3.0 in all six trees, enforced by `check_changelog_immutability.py` and `test_changelog_logical_paths.py`. A database that ran the earlier 1.3.1 ids of the #403 fix records the new ids as `MARK_RAN`.
+- **E2E**: The root Playwright suites bind ports 29200–29207 instead of 4300, 4400 and 18080–18094. `SITMUN_E2E_PORT_OFFSET` (a multiple of 10, up to 90) shifts them, so two checkouts can run suites at the same time. See `e2e/README.md` § Owned ports.
+
+### Changed
+
+#### Stack
+
+- **Build**: The backend no longer applies the unused Liquibase Gradle plugin (`org.liquibase.gradle`). Migrations still run through Spring Boot.
+- **Tooling**: On macOS, the Colima `oracle-xe` profile runs the Oracle 11 or 21 database and nothing else. `dump_1_2_9_databasechangelog.sh` and `fresh-vs-upgraded.sh` run Liquibase in the host's Docker against the published port, on every engine. `build_upgrade_db_image.sh` refuses `oracle-11` and `oracle-21` on macOS. `test_colima_db_only.py` enforces it.
+- **Upgrade**: [docs/upgrade/README.md](docs/upgrade/README.md) is one guide for upgrading an installed version to the current one, in three steps: back up, run the read-only check `docs/upgrade/sql/upgrade-check.<dialect>.sql`, start the current version. The check names the installed version and what to fix. It replaces the 1.2.8 and 1.2.9 hop guides. A 1.2.2 to 1.2.7 database now upgrades without installing 1.2.9 first.
+- **CI**: `liquibase-upgrade.yml` has one upgrade job per database server: PostgreSQL 12, PostgreSQL 16, PostgreSQL 18, Oracle 11g, Oracle 21c (stand-in for 19c), and Oracle 23ai. Each runs `test_liquibase_upgrade_from_old_releases.sh` over every guide version that can exist there, refused and hand-corrected cases included, and starts the backend on each result. The admin Playwright run on an upgraded PostgreSQL 16 stays its own job. `test_liquibase_upgrade_from_1.3.0.sh` is removed.
+- **CI**: `test_version_pins.py` no longer copies pnpm catalog versions. It checks that `pnpm-lock.yaml` resolves each catalog entry to the `pnpm-workspace.yaml` version, so a Dependabot npm bump passes without a test edit. Dependabot ignores `api-sitna`, `ol`, and `cesium`, which move together by hand.
+- **Database**: Each version's Liquibase changes sit in one file, `releases/<version>.yaml`, with the SQL inline. `test_changelog_logical_paths.py` rejects `sqlFile`, `loadData`, and `releases/<version>/` folders. The #403 restore changesets move into `releases/1.3.1.yaml` with `runOrder: first` and `validCheckSum: ANY`, so a database that ran them still starts. See [docs/database-changelogs.md](docs/database-changelogs.md).
+- **Database**: The shipped Liquibase tree has one entry per version. The 1.3.0 master changesets, `upgrade/`, `baseline/`, and the loose 1.3.0 files move under `releases/1.2.9` and `releases/1.3.0`, content unchanged, and the master only includes `releases/<version>.yaml`. Every changeset keeps its id, recorded file name, and checksum, so an installed database runs nothing again. See [docs/database-changelogs.md](docs/database-changelogs.md).
+- **Security**: `compose.yaml` no longer publishes the backend on host port 9001 or the proxy on 9002. Port 9001 skipped the nginx front. [`compose.dev-ports.yaml`](compose.dev-ports.yaml) publishes both, and `profiles/development-*.env` load it through `COMPOSE_FILE`. A development `.env` copied before this change needs those `COMPOSE_PATH_SEPARATOR` and `COMPOSE_FILE` lines. The front still reaches them at `/backend/` and `/middleware/`.
 
 ### Fixed
 
 #### Stack
 
-- **Images**: The ghcr.io package pages of `front`, `backend`, `proxy`, and `mbtiles` get a description, licence, source, and documentation link ([#383](https://github.com/sitmun/sitmun/issues/383)). The images are multi-arch, and GitHub reads a multi-arch package description from the image index annotations, not from the Dockerfile labels the images already had. `tools/scripts/publish-images.sh` now copies each Dockerfile's `org.opencontainers.image.*` labels onto the index after the push, through `tools/scripts/image-index-annotations.sh`. Each Dockerfile also gains `org.opencontainers.image.documentation`. The 1.3.0 packages change only if their tags are published again.
+- **Compose**: A development `front` image (`ENVIRONMENT=development`, the default) works on any `LOCAL_PORT`. Its admin and viewer called `http://localhost:9000/backend`, so on another port the admin stayed on "The server is still starting". The Angular `docker-dev` configuration now compiles `environment.docker-dev.ts`, which takes the backend path from `<base href>`. See `sitmun-admin/CHANGELOG.md` and `sitmun-viewer/CHANGELOG.md`.
+- **Images**: The ghcr.io package pages of `front`, `backend`, `proxy`, and `mbtiles` show a description, licence, source, and documentation link ([#383](https://github.com/sitmun/sitmun/issues/383)). The 1.3.0 packages change only if their tags are published again.
 - **Compose**: `compose.yaml` forwards `SITMUN_CLIENT_UNSAFE_ALLOWED_HOSTS` to the backend and the proxy. In 1.3.0 the variable never reached either container, so a value in `.env` had no effect and self-signed upstream servers kept failing the certificate check ([#378](https://github.com/sitmun/sitmun/issues/378)).
 - **Setup**: `setup.sh` and `setup.ps1` add a newline before appending a missing secret when `.env` does not end with one. The first secret was joined to the last line, for example `COMPOSE_PROFILES=postgresSITMUN_USER_SECRET=…`, which broke that line and left the secret unset ([#390](https://github.com/sitmun/sitmun/issues/390)). `tools/tests/test_setup_compose_secrets.sh` checks both scripts; the `setup.ps1` case needs `pwsh`.
+- **Showcase**: The showcase layers show their legends again ([#375](https://github.com/sitmun/sitmun/issues/375)). The showcase seed kept the 1.2.x legend type `CAPABILITIES`, which 1.3.0 renamed `LEGENDURL`, so the viewer drew none. `profiles/showcase/liquibase/releases/1.3.1.yaml` runs the `stm_geoinfo` mapping of the 1.2.9 to 1.3.0 upgrade, once, on a new or kept showcase database. The released seed is unchanged.
+- **Changelogs**: `tools/tests/test_changelog_bullet_length.py`, run by `ci-gate`, fails when an `[Unreleased]` bullet in any `CHANGELOG.md` is longer than 500 characters.
+- **E2E**: The commands in `e2e/README.md` pass `--project=…` straight to Playwright. With `pnpm run e2e -- --project=admin-forms`, pnpm passed the `--` on and Playwright ignored what followed, so the whole suite ran ([#429](https://github.com/sitmun/sitmun/issues/429)).
+- **E2E**: The admin SQL query test specs type into the add-parameter dialog only once its Name field has focus. The dialog moves focus to Name when its open animation ends, so on a slow runner the label typed earlier went into Name and the reserved-name error never showed. The specs also open **Probar** only once the save-first hint is gone and the button is enabled, so a test fails in 10 s with that state instead of timing out at 60 s ([#432](https://github.com/sitmun/sitmun/issues/432)).
+- **E2E**: The overview-through-proxy spec waits for the map and the overview to load before opening the overview, so a slow runner no longer clicks a tab with no handler yet ([#421](https://github.com/sitmun/sitmun/issues/421)).
+- **E2E**: The MIA PDF export specs use the download bar of their own Plantilla. A second MIA on the layer adds a bar in a hidden tab, and the check failed on two bars ([#309](https://github.com/sitmun/sitmun/issues/309)).
+- **E2E**: The secured WMS stub answers GetMap at the requested size, and the overview-through-proxy spec checks that the overview paints. OpenLayers drew the old 1×1 answer about one pixel wide, off the canvas ([#421](https://github.com/sitmun/sitmun/issues/421)).
+- **E2E**: The `Map chrome responsive (#135)` tests no longer fail when another suite runs at the same time. They caught the missing Tools tab fixed under Viewer Application. A new spec holds the print templates until the map loads, so the tab check fails without the fix.
+- **Upgrade**: An Oracle database installed at 1.2.2 or 1.2.3 upgrades with no manual step. The 1.2.9 release stopped on it with `ORA-00001` on `STM_TRANSLATION` ([#152](https://github.com/sitmun/sitmun/issues/152)) because it loaded the translation seed again; the upgrade no longer loads it. The pre-step scripts in `docs/upgrade/sql/` and `generate_translation_id_prestep.py`, added for that case, are removed.
 
 #### Backend Core
 
@@ -28,6 +56,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Territorial roles**: An application with only **Garantizar acceso a territorios hijo** now appears in the viewer for a user whose assignment has **Rol territorial** on, and opens in the child territories of the assigned territory ([#379](https://github.com/sitmun/sitmun/issues/379)). See `sitmun-backend/CHANGELOG.md`.
 - **Capabilities**: In the admin, **Obtener detalles del servicio** and **Obtener tipos de entidad del servicio** work for a WFS service. The backend helper rejected every WFS with «Error del backend» ([#382](https://github.com/sitmun/sitmun/issues/382)). See `sitmun-backend/CHANGELOG.md`.
 - **Feature types**: In the admin layer form, **Cargar propiedades del servicio** reads the fields of a WFS feature type from servers whose schema has no `xsd:` prefix, such as INSPIRE services. It showed «No se ha podido leer el tipo de entidad del WFS» ([#419](https://github.com/sitmun/sitmun/issues/419)). See `sitmun-backend/CHANGELOG.md`.
+- **Data REST filters**: Lists filtered by a related item show only matching rows again. The Localizador, Imagen de mapa and Exportación documental task lists, the Plantilla, tree-node, locator and more-info task pickers, the task group's tasks, and the territory's users all listed every row ([#372](https://github.com/sitmun/sitmun/issues/372)). See `sitmun-backend/CHANGELOG.md`.
+- **Territories**: A blocked territory is hidden from the viewer and the proxy ([#376](https://github.com/sitmun/sitmun/issues/376)). Check which territories are blocked before upgrading; see `sitmun-backend/CHANGELOG.md`.
+- **Database**: On Oracle, deleting several layers at once in the admin no longer fails with a deadlock (`ORA-00060`) ([#358](https://github.com/sitmun/sitmun/issues/358)). PostgreSQL gets the same indexes. See `sitmun-backend/CHANGELOG.md`.
+- **Database**: Every foreign key now has an index on Oracle and PostgreSQL, not only those into layers ([#358](https://github.com/sitmun/sitmun/issues/358)). See `sitmun-backend/CHANGELOG.md`.
 
 #### Admin Application
 
@@ -35,10 +67,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Role assignments**: The dialogs that add role assignments in the user, role, and territory forms list every candidate again ([#386](https://github.com/sitmun/sitmun/issues/386)). See `sitmun-admin/CHANGELOG.md`.
 - **Services**: Registering a WMS layer with several styles stores all of them, the first as the default ([#384](https://github.com/sitmun/sitmun/issues/384)). See `sitmun-admin/CHANGELOG.md`.
 - **Services**: On a new service, the layers read from the service are labelled «Capa no registrada» until they are registered, not «Pendiente crear». Saving still creates only the registered layers ([#371](https://github.com/sitmun/sitmun/issues/371)).
+- **Services**: Removing layers on a service's **Capas** tab deselects them, so **Registrar** no longer registers them again and saving no longer creates them ([#430](https://github.com/sitmun/sitmun/issues/430)). See `sitmun-admin/CHANGELOG.md`.
+- **Services**: Undoing an edit on a layer read from the service keeps it «Capa no registrada», not «Pendiente crear» ([#431](https://github.com/sitmun/sitmun/issues/431)). See `sitmun-admin/CHANGELOG.md`.
+- **More info advanced**: A parameter added on **Parámetros** can be mapped to an included task right away, without saving the task first ([#373](https://github.com/sitmun/sitmun/issues/373)).
+- **Build**: Admin builds, the `front` image included, no longer ship a Jest spec from `src/assets`, and `pnpm test` ignores `dist/` ([#428](https://github.com/sitmun/sitmun/issues/428)). See `sitmun-admin/CHANGELOG.md`.
 
 #### Viewer Application
 
 - **Map**: The overview map draws a WMTS background instead of staying empty ([#388](https://github.com/sitmun/sitmun/issues/388)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: A misconfigured background, such as a WMTS service without `matrixSet`, a wrong layer name, or a grid in another reference system, is left out with a warning instead of stopping the whole map ([#380](https://github.com/sitmun/sitmun/issues/380)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: An application with the scale and the scale bar (or the scale selector) shows them stacked instead of on top of each other, and no longer warns «Configuration conflict» ([#374](https://github.com/sitmun/sitmun/issues/374)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: Consultable off and the Capas GFI toggle stop map-click GetFeatureInfo again ([#377](https://github.com/sitmun/sitmun/issues/377)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: Loaded Layers rows keep their chevron ([#172](https://github.com/sitmun/sitmun/issues/172)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: Share links restore the 3D camera ([#175](https://github.com/sitmun/sitmun/issues/175)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: A click on the overview tab while the map loads opens the overview ([#450](https://github.com/sitmun/sitmun/issues/450)). See `sitmun-viewer/CHANGELOG.md`.
+- **Map**: The Tools tab stays on a map page that loads slowly. See `sitmun-viewer/CHANGELOG.md`.
+
+#### Mobile Editor
+
+- **Map**: The online map uses the application projection instead of always EPSG:3857, so the IDEIB 1956 and 1984 orthophotos (EPSG:25831 grid only) draw over Menorca ([#313](https://github.com/sitmun/sitmun/issues/313)). See `sitmun-mobile/sitmun-edition/CHANGELOG.md`.
+
+#### MBTiles Service
+
+- **WMTS**: An offline background download skips a WMTS service with no Web Mercator grid, and names it in the log, instead of failing as a whole ([#321](https://github.com/sitmun/sitmun/issues/321)). See `sitmun-addons/sitmun-mbtiles/CHANGELOG.md`.
 
 ### Removed
 

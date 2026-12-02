@@ -1583,6 +1583,29 @@ test.describe('Map chrome responsive (#135)', () => {
     );
   });
 
+  test('tools tab stays when a tool control renders after map load', async ({ page }) => {
+    // Hold the print templates so the left-panel tool slots are still empty at MAPLOAD.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/\/tc-ctl-prnmap(?:-view|-tools)?\.js$/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    // MAPREADY awaits every control render unless one rejects. Fail the scale
+    // selector chunk so MAPREADY fires while print is still held.
+    await page.route(/\/tc-ctl-ss\.js$/, (route) => route.abort());
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await loginAndOpenMap(page);
+    release();
+
+    await expect(page.locator('#tc-slot-print .tc-ctl')).toBeAttached();
+    await expect(page.locator('#tools-tab')).not.toHaveClass(/tc-hidden/);
+    await expect(page.locator('#tools-tab')).toBeVisible();
+  });
+
   const viewports = [
     { width: 480, height: 360 },
     { width: 768, height: 576 },
@@ -1796,6 +1819,59 @@ test.describe('WFS catalog leaf (#91)', () => {
       await deleteWfsCatalogLeaf(request, seed);
     }
   });
+
+  test('Capas more button keeps its chevron after expand and collapse (#172)', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(180_000);
+    const seed = await seedWfsCatalogLeaf(request);
+    try {
+      await page.addInitScript((lang) => {
+        localStorage.setItem('language', lang);
+      }, seed.uiLanguage);
+      await loginAndOpenMap(page);
+      await expandNodeByTitle(page, NON_RADIO_ROOT_FOLDER_TITLE);
+      await expandNodeByTitle(page, CHECKBOX_LOAD_FOLDER_TITLE);
+      const leafLoad = page.locator(
+        `#tc-slot-toc input.sitmun-lcat-leaf-load[data-layer-name="node/${seed.nodeId}"]`,
+      );
+      await expect(leafLoad).toBeVisible({ timeout: 30_000 });
+      await leafLoad.click();
+
+      let workLayer: { id: string; count: number } | null = null;
+      await expect
+        .poll(async () => {
+          workLayer = await wfsWorkLayer(page);
+          return workLayer?.id ?? '';
+        }, { timeout: 60_000 })
+        .not.toBe('');
+      const tools = page.locator(
+        `#tc-slot-wlm li.tc-ctl-wlm-elm[data-layer-id="${workLayer!.id}"] .tc-ctl-wlm-tools`,
+      );
+      const more = tools.locator(':scope > sitna-button.tc-ctl-wlm-btn-more');
+      await expect(more).toBeVisible({ timeout: 30_000 });
+
+      // SITNA's click sets icon-text (⯇ / •••); the custom-specific.css chevron must win.
+      const chevron = () =>
+        more.evaluate((host) => {
+          const inner = host.shadowRoot?.querySelector('button');
+          if (!inner) {
+            throw new Error('sitna-button has no shadow button');
+          }
+          return getComputedStyle(inner, '::before').content;
+        });
+      await expect.poll(chevron).toBe('"›"');
+      await more.click();
+      await expect(tools).toHaveClass(/tc-expanded/);
+      await expect.poll(chevron).toBe('"‹"');
+      await more.click();
+      await expect(tools).not.toHaveClass(/tc-expanded/);
+      await expect.poll(chevron).toBe('"›"');
+    } finally {
+      await deleteWfsCatalogLeaf(request, seed);
+    }
+  });
 });
 
 async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
@@ -1823,7 +1899,7 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
     `create WFS service failed: ${createdService.status()} ${await createdService.text()}`,
   ).toBeTruthy();
   const serviceId = idFrom(createdService.headers().location ?? '', 'services');
-  const service = `http://localhost:18080/api/services/${serviceId}`;
+  const service = `http://localhost/api/services/${serviceId}`;
 
   const createdLayer = await admin.post('/backend/api/cartographies', {
     headers: ADMIN_JSON,
@@ -1842,7 +1918,7 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
     `create WFS cartography failed: ${createdLayer.status()} ${await createdLayer.text()}`,
   ).toBeTruthy();
   const cartographyId = idFrom(createdLayer.headers().location ?? '', 'cartographies');
-  const cartography = `http://localhost:18080/api/cartographies/${cartographyId}`;
+  const cartography = `http://localhost/api/cartographies/${cartographyId}`;
 
   const permissions = await admin.get('/backend/api/cartographies/10004/permissions', {
     headers: { 'X-SITMUN-Client': 'admin' },
@@ -1862,7 +1938,7 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
     headers: ADMIN_JSON,
     data: {
       cartography,
-      territory: `http://localhost:18080/api/territories/${TERRITORY_ID}`,
+      territory: `http://localhost/api/territories/${TERRITORY_ID}`,
     },
   });
   expect(
@@ -1900,7 +1976,7 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
         element: parameterId,
         column: 'CartographyParameter.value',
         translation: field.translated,
-        language: `http://localhost:18080/api/languages/${uiLanguage.id}`,
+        language: `http://localhost/api/languages/${uiLanguage.id}`,
       },
     });
     expect(
@@ -1922,8 +1998,8 @@ async function seedWfsCatalogLeaf(admin: APIRequestContext): Promise<WfsSeed> {
     headers: ADMIN_JSON,
     data: {
       name: WFS_LEAF_TITLE,
-      tree: `http://localhost:18080/api/trees/${treeId}`,
-      parent: `http://localhost:18080/api/tree-nodes/${CHECKBOX_LOAD_FOLDER_TREE_NODE_DB_ID}`,
+      tree: `http://localhost/api/trees/${treeId}`,
+      parent: `http://localhost/api/tree-nodes/${CHECKBOX_LOAD_FOLDER_TREE_NODE_DB_ID}`,
       cartography,
       queryableActive: true,
       visible: true,

@@ -4,14 +4,28 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+### Added
+
+- **MIA**: The More Info Advanced render request sends `clickCoordinates`, the map coordinates of the identify click ([#359](https://github.com/sitmun/sitmun/issues/359)).
+
 ### Fixed
 
+- **Build**: The `docker-dev` build calls the backend on the address that serves the viewer. It compiled `environment.ts`, whose `apiUrl` is `http://localhost:9000/backend`, so a development `front` image only worked on host port 9000. `docker-dev` now compiles `environment.docker-dev.ts`, which derives `backend` from `<base href>`. `ng serve` is unchanged. `jest/docker-dev-environment.spec.ts` checks it.
 - **Search**: The map search box shows its placeholder and tooltip and lists results again. The API-SITNA 4.10.0 result-list template lacks the `for` attribute that `Search.js` looks for, so the control stopped before it bound its text and events. `patches/api-sitna@4.10.0.patch` adds the attribute ([#352](https://github.com/sitmun/sitmun/issues/352)).
 - **Map**: The tools panel no longer shows an empty space between the Download, Draw and measure, Measure, Print and Share titles. API-SITNA 4.10.0 renders these tools as custom elements, which are inline by default. `custom-main.css` now shows them as blocks with no padding inside the tool slots, and keeps the 10px padding around the tool content, as with API-SITNA 4.9.1 ([#353](https://github.com/sitmun/sitmun/issues/353)).
 - **Map**: Map pages no longer log "Could not fetch predefined layer configuration". `SITNA_BASE_URL` was relative in `index.html` and host-rooted in `main.ts`. API-SITNA resolves a relative value against the map route, so it asked for `predefined-layers.json` under `/viewer/public/map/<app>/` and got the viewer page. Both files now set the same absolute URL built from `<base href>` ([#351](https://github.com/sitmun/sitmun/issues/351)).
-- **Map**: The viewer serves `assets/js/d3/d3.js` and the Cesium files for the 3D view again. `angular.json` copies them from `node_modules/d3` and `node_modules/cesium`, but pnpm only links direct dependencies there, and both were only dependencies of API-SITNA. The browser got `index.html` instead and logged `Unexpected token '<'`. The viewer now depends on `d3` 3.5.17 and `cesium` 1.142.0, the versions API-SITNA uses, and `src/angular-assets.spec.ts` fails when an asset copied from `node_modules` has no files ([#361](https://github.com/sitmun/sitmun/issues/361)).
+- **Map**: The viewer serves `assets/js/d3/d3.js` and the Cesium files of the 3D view again, instead of `index.html` ([#361](https://github.com/sitmun/sitmun/issues/361)).
 - **Map**: The overview map (`sitna.overviewMap`) draws a WMTS layer. It took the first background or the situation-map group but dropped the service's `matrixSet` and `format` and passed the layer names as a list, so API-SITNA logged `Layer '<identifier>' not found` and the panel stayed empty. It now builds the layer like the main map ([#388](https://github.com/sitmun/sitmun/issues/388)).
-- **Map**: Opening the overview map no longer shows «Some services are unavailable due to a configuration issue». API-SITNA loads the overview with plain `<img>` requests. Browsers drop the `Authorization` header from those `no-cors` requests, so `ServiceWorker.js` sent them to the proxy without the proxy token, and the proxy refused them with 403. The service worker now sends a `no-cors` middleware request as `cors` with the token, as for a `crossOrigin="anonymous"` image (`SitmunProxyAuthPolicy.authorizedRequestInit`). `e2e/viewer/overview-map-proxy.spec.ts` covers it ([#421](https://github.com/sitmun/sitmun/issues/421)).
+- **Map**: Opening the overview map no longer shows «Some services are unavailable due to a configuration issue» ([#421](https://github.com/sitmun/sitmun/issues/421)).
+- **Map**: A background that cannot be loaded is skipped with a warning that names it (`map.warning.baseLayerSkipped`), and the map and the other backgrounds load ([#380](https://github.com/sitmun/sitmun/issues/380)).
+- **Map**: An application with more than one of Scale, Scale Bar and Scale Selector shows all of them, stacked in the bottom-right corner, without the «Configuration conflict» message ([#374](https://github.com/sitmun/sitmun/issues/374)).
+- **Map**: The Scale Selector's screen-size button shows its «estimated map size» tooltip, and map pages no longer log `TypeError: Cannot convert undefined or null to object` from it.
+- **Map**: A map click sends no GetFeatureInfo for a layer whose tree node has Consultable off or whose Capas GFI toggle is off ([#377](https://github.com/sitmun/sitmun/issues/377)).
+- **Map**: A Loaded Layers row keeps its › / ‹ chevron after it is expanded or collapsed ([#172](https://github.com/sitmun/sitmun/issues/172)).
+- **Map**: The embedded map (`embedded-map/:applicationId/:territoryId/:lang`) shows its messages and requests its profile in the address language. It passed that language only to API-SITNA and used the saved or default language for the rest ([#416](https://github.com/sitmun/sitmun/issues/416)).
+- **Map**: A share link saved in 3D reopens in 3D at the same camera; one saved in the flat view stays flat ([#175](https://github.com/sitmun/sitmun/issues/175)).
+- **Map**: A click on the overview tab while the map is still loading opens the overview once the map is ready, instead of being lost ([#450](https://github.com/sitmun/sitmun/issues/450)).
+- **Map**: The Tools tab no longer goes missing on a map page that loads slowly. `script.js` hid it when no tool control had drawn its markup yet; it now checks, once the map is ready, which controls the map registered.
 
 ## [1.3.0] - 2026-11-12
 

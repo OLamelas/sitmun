@@ -15,7 +15,12 @@ import {
   simulateGetFeatureInfo,
 } from '../viewer/helpers/mia';
 import { withViewerPage } from './helpers/viewer-context';
-import { expectOverlayContains, exportMiaOverlayPdf, waitForMiaRender } from './helpers/overlay';
+import {
+  expectOverlayContains,
+  exportMiaOverlayPdf,
+  miaTemplateDownloadBar,
+  waitForMiaRender,
+} from './helpers/overlay';
 
 test.describe('MIA TipTap + CSV → viewer overlay', () => {
   test('TipTap Plantilla marker appears after simulated GFI', async ({
@@ -285,6 +290,22 @@ test.describe('MIA TipTap + CSV → viewer overlay', () => {
     request,
     createdResources,
   }) => {
+    // #309: a second MIA on the same layer renders its own bar in a hidden tab.
+    const otherPlantilla = await createPlantilla(page, {
+      html: `<p>plantilla-pdf-other-${uniqueValue('PDF')}</p>`,
+    });
+    createdResources.push({ collection: 'tasks', id: otherPlantilla.id });
+    await ensureMiaViewerAccess(request, otherPlantilla.id);
+    const otherMia = await createMiaWithChild(page, {
+      childSearch: otherPlantilla.name,
+      childOption: new RegExp(
+        `${otherPlantilla.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(ID: ${otherPlantilla.id}\\)`,
+      ),
+      childId: otherPlantilla.id,
+    });
+    createdResources.push({ collection: 'tasks', id: otherMia.id });
+    await ensureMiaViewerAccess(request, otherMia.id);
+
     const marker = uniqueValue('PDF');
     const bodyText = `plantilla-pdf-${marker}`;
     const plantilla = await createPlantilla(page, {
@@ -319,10 +340,13 @@ test.describe('MIA TipTap + CSV → viewer overlay', () => {
       expect(renderBody, 'simulated GFI features have no extent').not.toHaveProperty('featureBbox');
 
       await expectOverlayContains(viewer, { miaName: mia.name, text: bodyText });
-      await expect(viewer.locator('.sitmun-mia-download-bar')).toBeVisible({ timeout: 15_000 });
-      await expect(viewer.locator('[data-mia-export-template]')).toBeVisible();
+      await expect(miaTemplateDownloadBar(viewer, otherPlantilla.id)).toBeAttached({
+        timeout: 15_000,
+      });
+      expect(await viewer.locator('.sitmun-mia-download-bar').count()).toBeGreaterThan(1);
+      await expect(miaTemplateDownloadBar(viewer, plantilla.id)).toBeVisible({ timeout: 15_000 });
 
-      const exportResponse = await exportMiaOverlayPdf(viewer);
+      const exportResponse = await exportMiaOverlayPdf(viewer, plantilla.id);
       expect(exportResponse.status(), await exportResponse.text()).toBe(200);
       expect(exportResponse.headers()['content-type'] ?? '').toMatch(/application\/pdf/i);
       expect(exportResponse.headers()['content-disposition'] ?? '').toMatch(/filename/i);

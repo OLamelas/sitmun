@@ -1,11 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 import path from 'node:path';
+import { urls } from './ports.mjs';
 
 const repoRoot = path.resolve(__dirname, '..');
 
 /**
- * First-run wizard on its own H2 database. Do not run concurrently with the
- * other suites: they share backend port 18080 and admin port 4300.
+ * First-run wizard on its own H2 database. It binds the same admin and backend
+ * ports as the other suites in this checkout (e2e/ports.mjs).
  */
 export default defineConfig({
   testDir: '.',
@@ -22,7 +23,7 @@ export default defineConfig({
     ? [['line'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]]
     : [['list'], ['html', { open: 'never', outputFolder: path.join(repoRoot, 'playwright-report') }]],
   use: {
-    baseURL: 'http://localhost:4300',
+    baseURL: urls.admin,
     locale: 'es-ES',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
@@ -33,7 +34,7 @@ export default defineConfig({
       command: 'pnpm run e2e:backend',
       cwd: repoRoot,
       env: { ...process.env, SITMUN_E2E_FIRST_RUN: '1' },
-      url: 'http://localhost:18080/api/dashboard/health',
+      url: `${urls.backend}/api/dashboard/health`,
       timeout: 180_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
@@ -41,7 +42,7 @@ export default defineConfig({
     {
       command: 'pnpm run e2e:admin',
       cwd: repoRoot,
-      url: 'http://localhost:4300',
+      url: urls.admin,
       timeout: 120_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },

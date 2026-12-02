@@ -15,9 +15,14 @@ on:
       - 'profiles/oracle/liquibase/**'
       - 'profiles/development/backend/liquibase/**'
       - 'sitmun-backend/src/main/resources/db/changelog/**'
-      - 'tools/tests/test_liquibase_1.2.7_to_head_upgrade.sh'
       - 'tools/tests/test_liquibase_upgrade_from_1.2.9.sh'
-      - 'tools/tests/test_liquibase_upgrade_from_1.3.0.sh'
+      - 'tools/tests/test_liquibase_upgrade_from_old_releases.sh'
+      - 'docs/upgrade/sql/upgrade-check.*.sql'
+      - 'tools/bin/generate_release_1_2_2.py'
+      - 'tools/tests/test_generate_release_1_2_2.py'
+      - 'tools/seed-data/upgrade/1.2.1-to-1.2.2/**'
+      - 'tools/bin/generate_release_1_2_8.py'
+      - 'tools/tests/test_generate_release_1_2_8.py'
       - 'sitmun-backend/src/test/resources/db/databasechangelog/**'
       - 'tools/tests/test_prepare_extracted_liquibase.py'
       - 'tools/bin/prepare_extracted_liquibase.py'
@@ -33,13 +38,10 @@ on:
           - all
           - postgres-12
           - postgres-16
+          - postgres-18
           - oracle-11
-          - oracle-19
+          - oracle-21
           - oracle-23
-      source:
-        description: Optional X.Y.Z override for a single upgrade-from run
-        required: false
-        default: ''
 
 jobs:
   prepare-extracted-unit:
@@ -54,10 +56,10 @@ jobs:
         run: python3 tools/tests/test_prepare_extracted_liquibase.py
 
   postgres-12-from:
-    name: Upgrade PostgreSQL 12 from 1.2.9
+    name: Upgrade PostgreSQL 12
     if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'postgres-12'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -69,20 +71,154 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-      - name: Fetch the 1.2.7, 1.2.8, and 1.2.9 tags
+      - name: Fetch the release tags
         run: |
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.7
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.8
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.9
-      - name: Upgrade 1.2.9 to the shipped master
+          for version in 1.1.0 1.1.1 1.2.0 1.2.1 1.2.2 1.2.3 1.2.4 1.2.5 1.2.6 1.2.7 1.2.8 1.2.9; do
+            git fetch --no-tags origin tag "legacy/sitmun-application-stack/sitmun-application-stack/$version"
+          done
+          git fetch --no-tags origin tag v1.3.0
+      - name: Upgrade every version that can exist on PostgreSQL 12
+        run: bash tools/tests/test_liquibase_upgrade_from_old_releases.sh postgres-12
+      - name: Check the generated 1.2.2 and 1.2.8 entries
+        run: |
+          python3 tools/tests/test_generate_release_1_2_2.py
+          python3 tools/tests/test_generate_release_1_2_8.py
+      - name: Check what the 1.2.9 upgrade keeps
         run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh postgres-12
-      - name: Upgrade 1.2.9 seeded by the Liquibase 4.29 CLI
+      - name: Check what the 1.2.9 upgrade keeps when the Liquibase 4.29 CLI seeded it
         env:
           SITMUN_SOURCE_LIQUIBASE: '4.29'
         run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh postgres-12
 
   postgres-16-from:
-    name: Upgrade PostgreSQL 16 from 1.2.9
+    name: Upgrade PostgreSQL 16
+    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'postgres-16'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - name: Fetch the release tags
+        run: |
+          for version in 1.1.0 1.1.1 1.2.0 1.2.1 1.2.2 1.2.3 1.2.4 1.2.5 1.2.6 1.2.7 1.2.8 1.2.9; do
+            git fetch --no-tags origin tag "legacy/sitmun-application-stack/sitmun-application-stack/$version"
+          done
+          git fetch --no-tags origin tag v1.3.0
+      - name: Upgrade every version that can exist on PostgreSQL 16
+        run: bash tools/tests/test_liquibase_upgrade_from_old_releases.sh postgres-16
+
+  postgres-18-from:
+    name: Upgrade PostgreSQL 18
+    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'postgres-18'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - name: Fetch the release tags
+        run: |
+          for version in 1.1.0 1.1.1 1.2.0 1.2.1 1.2.2 1.2.3 1.2.4 1.2.5 1.2.6 1.2.7 1.2.8 1.2.9; do
+            git fetch --no-tags origin tag "legacy/sitmun-application-stack/sitmun-application-stack/$version"
+          done
+          git fetch --no-tags origin tag v1.3.0
+      - name: Upgrade every version that can exist on PostgreSQL 18
+        run: bash tools/tests/test_liquibase_upgrade_from_old_releases.sh postgres-18
+
+  oracle-11-from:
+    name: Upgrade Oracle 11g
+    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-11'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - name: Fetch the release tags
+        run: |
+          for version in 1.1.0 1.1.1 1.2.0 1.2.1 1.2.2 1.2.3 1.2.4 1.2.5 1.2.6 1.2.7 1.2.8 1.2.9; do
+            git fetch --no-tags origin tag "legacy/sitmun-application-stack/sitmun-application-stack/$version"
+          done
+          git fetch --no-tags origin tag v1.3.0
+      - name: Upgrade every version that can exist on Oracle 11g
+        run: bash tools/tests/test_liquibase_upgrade_from_old_releases.sh oracle-11
+
+  oracle-19-from:
+    name: Upgrade Oracle 21c (stand-in for 19c)
+    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-21'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - name: Fetch the release tags
+        run: |
+          for version in 1.1.0 1.1.1 1.2.0 1.2.1 1.2.2 1.2.3 1.2.4 1.2.5 1.2.6 1.2.7 1.2.8 1.2.9; do
+            git fetch --no-tags origin tag "legacy/sitmun-application-stack/sitmun-application-stack/$version"
+          done
+          git fetch --no-tags origin tag v1.3.0
+      - name: Upgrade every version that can exist on Oracle 21c (stand-in for 19c)
+        run: bash tools/tests/test_liquibase_upgrade_from_old_releases.sh oracle-21
+
+  oracle-23-from:
+    name: Upgrade Oracle 23ai
+    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-23'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - name: Fetch the release tags
+        run: |
+          for version in 1.1.0 1.1.1 1.2.0 1.2.1 1.2.2 1.2.3 1.2.4 1.2.5 1.2.6 1.2.7 1.2.8 1.2.9; do
+            git fetch --no-tags origin tag "legacy/sitmun-application-stack/sitmun-application-stack/$version"
+          done
+          git fetch --no-tags origin tag v1.3.0
+      - name: Upgrade every version that can exist on Oracle 23ai
+        run: bash tools/tests/test_liquibase_upgrade_from_old_releases.sh oracle-23
+      - name: Check what the 1.2.9 upgrade keeps
+        run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-23
+
+  postgres-16-from-e2e:
+    name: Admin end-to-end on upgraded PostgreSQL 16
     if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'postgres-16'
     runs-on: ubuntu-latest
     timeout-minutes: 70
@@ -97,12 +233,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-      - name: Fetch the 1.2.7, 1.2.8, and 1.2.9 tags
-        run: |
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.7
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.8
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.9
-      - name: Upgrade 1.2.9 to the shipped master
+      - name: Fetch the 1.2.9 tag
+        run: git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.9
+      - name: Upgrade 1.2.9 and keep the database
         env:
           SITMUN_UPGRADE_KEEP_DB: "1"
         run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh postgres-16
@@ -134,7 +267,7 @@ jobs:
       - name: Run admin end-to-end on the upgraded database
         env:
           CI: "true"
-          SITMUN_E2E_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:54360/sitmun3
+          SITMUN_E2E_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:25460/sitmun3
           SITMUN_E2E_DATASOURCE_USERNAME: sitmun3
           SITMUN_E2E_DATASOURCE_PASSWORD: sitmun3
         run: pnpm run e2e
@@ -152,255 +285,3 @@ jobs:
         run: |
           docker rm -f sitmun-upgrade-129-postgres-16
           docker network rm sitmun_up_129_postgres16 || true
-
-  oracle-23-from:
-    name: Upgrade Oracle 23ai from 1.2.9
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-23'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version-file: .java-version
-      - name: Fetch the 1.2.7, 1.2.8, and 1.2.9 tags
-        run: |
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.7
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.8
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.9
-      - name: Upgrade 1.2.9 to the shipped master
-        run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-23
-
-  oracle-19-from:
-    name: Upgrade Oracle 21c (stand-in for 19c) stopped at 22c
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-19'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version-file: .java-version
-      - name: Fetch the 1.2.7, 1.2.8, and 1.2.9 tags
-        run: |
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.7
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.8
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.9
-      - name: Install 1.2.9 until changeset 22c, then upgrade
-        run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-21 1.2.9 stopped-22c
-
-  oracle-11-from:
-    name: Upgrade Oracle 11g stopped at 22c
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-11'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version-file: .java-version
-      - name: Fetch the 1.2.7, 1.2.8, and 1.2.9 tags
-        run: |
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.7
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.8
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.9
-      - name: Install 1.2.9 until changeset 22c, then upgrade
-        run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-11 1.2.9 stopped-22c
-
-  postgres-16-from-128:
-    name: Upgrade PostgreSQL 16 from 1.2.8
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'postgres-16'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version-file: .java-version
-      - name: Fetch the 1.2.7, 1.2.8, and 1.2.9 tags
-        run: |
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.7
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.8
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.9
-      - name: Upgrade 1.2.8 to the shipped master
-        run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh postgres-16 1.2.8
-
-  oracle-11-from-128:
-    name: Upgrade Oracle 11g from 1.2.8
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-11'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version-file: .java-version
-      - name: Fetch the 1.2.7, 1.2.8, and 1.2.9 tags
-        run: |
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.7
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.8
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.9
-      - name: Upgrade 1.2.8 to the shipped master
-        run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-11 1.2.8
-
-  oracle-19-from-128:
-    name: Upgrade Oracle 21c (stand-in for 19c) from 1.2.8
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-19'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version-file: .java-version
-      - name: Fetch the 1.2.7, 1.2.8, and 1.2.9 tags
-        run: |
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.7
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.8
-          git fetch --no-tags origin tag legacy/sitmun-application-stack/sitmun-application-stack/1.2.9
-      - name: Upgrade 1.2.8 to the shipped master
-        run: bash tools/tests/test_liquibase_upgrade_from_1.2.9.sh oracle-21 1.2.8
-
-  postgres-12-from-130:
-    name: Upgrade PostgreSQL 12 from 1.3.0
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'postgres-12'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version-file: .java-version
-      - name: Fetch the v1.3.0 tag
-        run: git fetch --no-tags origin tag v1.3.0
-      - name: Upgrade 1.3.0 to the shipped master
-        run: bash tools/tests/test_liquibase_upgrade_from_1.3.0.sh postgres-12
-
-  postgres-16-from-130:
-    name: Upgrade PostgreSQL 16 from 1.3.0
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'postgres-16'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version-file: .java-version
-      - name: Fetch the v1.3.0 tag
-        run: git fetch --no-tags origin tag v1.3.0
-      - name: Upgrade 1.3.0 to the shipped master
-        run: bash tools/tests/test_liquibase_upgrade_from_1.3.0.sh postgres-16
-
-  oracle-23-from-130:
-    name: Upgrade Oracle 23ai from 1.3.0
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-23'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version-file: .java-version
-      - name: Fetch the v1.3.0 tag
-        run: git fetch --no-tags origin tag v1.3.0
-      - name: Upgrade 1.3.0 to the shipped master
-        run: bash tools/tests/test_liquibase_upgrade_from_1.3.0.sh oracle-23
-
-  dev-postgres-from:
-    name: Upgrade development PostgreSQL from 1.2.6
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'postgres-16'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Validate the source version
-        env:
-          SOURCE: ${{ inputs.source || '1.2.6' }}
-        run: '[[ "$SOURCE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
-
-      - name: Fetch the source tag
-        env:
-          SOURCE: ${{ inputs.source || '1.2.6' }}
-        run: git fetch --no-tags origin tag "legacy/sitmun-application-stack/sitmun-application-stack/${SOURCE}"
-
-      - name: Upgrade development PostgreSQL to HEAD
-        env:
-          SOURCE: ${{ inputs.source || '1.2.6' }}
-        run: bash tools/tests/test_liquibase_1.2.7_to_head_upgrade.sh dev-postgres-from "$SOURCE"
-
-  dev-oracle-from:
-    name: Upgrade development Oracle from 1.2.6
-    if: github.event_name != 'workflow_dispatch' || inputs.db == 'all' || inputs.db == 'oracle-23'
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Validate the source version
-        env:
-          SOURCE: ${{ inputs.source || '1.2.6' }}
-        run: '[[ "$SOURCE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
-
-      - name: Fetch the source tag
-        env:
-          SOURCE: ${{ inputs.source || '1.2.6' }}
-        run: git fetch --no-tags origin tag "legacy/sitmun-application-stack/sitmun-application-stack/${SOURCE}"
-
-      - name: Upgrade development Oracle to HEAD
-        env:
-          SOURCE: ${{ inputs.source || '1.2.6' }}
-        run: bash tools/tests/test_liquibase_1.2.7_to_head_upgrade.sh dev-oracle-from "$SOURCE"

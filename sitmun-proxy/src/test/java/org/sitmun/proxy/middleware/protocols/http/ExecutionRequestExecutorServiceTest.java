@@ -2,8 +2,10 @@ package org.sitmun.proxy.middleware.protocols.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.sitmun.proxy.middleware.test.fixtures.AuthorizationProxyFixtures.*;
+import static org.sitmun.proxy.middleware.test.fixtures.RecordedUpstream.*;
 
 import java.nio.charset.StandardCharsets;
+import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.sitmun.proxy.middleware.service.RequestExecutorService;
@@ -31,10 +33,18 @@ class ExecutionRequestExecutorServiceTest {
   @SuppressWarnings("unused")
   private JacksonTester<Object> jsonTester;
 
+  private final MockWebServer upstream = new MockWebServer();
+
   @BeforeAll
-  void setup() {
+  void setup() throws Exception {
     JsonMapper objectMapper = new JsonMapper();
     JacksonTester.initFields(this, objectMapper);
+    upstream.start();
+  }
+
+  @AfterAll
+  void stopUpstream() throws Exception {
+    upstream.close();
   }
 
   @BeforeEach
@@ -57,12 +67,21 @@ class ExecutionRequestExecutorServiceTest {
   @Test
   @DisplayName("Request to a public WFS service")
   void publicWfs() throws Exception {
-    ResponseEntity<Object> response = requestExecutorService.executeRequest("", wfsService(false));
+    upstream.enqueue(wfsGetFeature());
+    ResponseEntity<Object> response =
+        requestExecutorService.executeRequest("", wfsService(upstreamUrl(WFS_PATH), false));
     assertThat(response.getStatusCode().value()).isEqualTo(200);
     assertThat(UpstreamContentType.current()).isEqualTo("application/json;charset=UTF-8");
     Object body = response.getBody();
     assertThat(body).isNotNull().isInstanceOf(byte[].class);
     String text = new String((byte[]) body, StandardCharsets.UTF_8);
     assertThat(jsonTester.parse(text)).extracting("totalFeatures").isEqualTo(294);
+    var request = upstream.takeRequest();
+    assertThat(request.getRequestUrl().encodedPath()).isEqualTo(WFS_PATH);
+    assertThat(request.getRequestUrl().queryParameter("typename")).isEqualTo("grid:gridp_250");
+  }
+
+  private String upstreamUrl(String path) {
+    return upstream.url(path).toString();
   }
 }

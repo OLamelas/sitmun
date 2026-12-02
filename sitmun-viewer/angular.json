@@ -107,6 +107,12 @@
               ]
             },
             "docker-dev": {
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.docker-dev.ts"
+                }
+              ],
               "buildOptimizer": false,
               "optimization": false,
               "vendorChunk": true,
@@ -156,7 +162,7 @@
             },
             "e2e": {
               "buildTarget": "viewer-app:build:e2e",
-              "proxyConfig": "proxy.conf.e2e.json"
+              "proxyConfig": "proxy.conf.e2e.mjs"
             }
           },
           "defaultConfiguration": "development"

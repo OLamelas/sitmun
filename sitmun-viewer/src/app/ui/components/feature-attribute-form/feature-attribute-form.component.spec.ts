@@ -1,4 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideTranslateService } from '@ngx-translate/core';
 import { FeatureAttributeFormComponent } from './feature-attribute-form.component';
 import { AttributeFormField } from '../../../utils/feature-attribute-draft';
@@ -16,7 +18,7 @@ describe('FeatureAttributeFormComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [FeatureAttributeFormComponent],
-      providers: [provideTranslateService()]
+      providers: [provideTranslateService(), provideHttpClient(), provideHttpClientTesting()]
     }).compileComponents();
     fixture = TestBed.createComponent(FeatureAttributeFormComponent);
     component = fixture.componentInstance;
@@ -35,7 +37,7 @@ describe('FeatureAttributeFormComponent', () => {
     expect(component.dirty).toBe(false);
   });
 
-  it('offers null only for nullable fields and restores the typed value when unchecked', () => {
+  it('clears the value when setting null and keeps typing available to clear null', () => {
     const nullable = field();
     nullable.schema = {...nullable.schema!, nillable: true};
     fixture.componentRef.setInput('fields', [nullable]);
@@ -43,13 +45,18 @@ describe('FeatureAttributeFormComponent', () => {
     const text: HTMLTextAreaElement = fixture.nativeElement.querySelector('textarea.attribute-value');
     text.value = 'draft';
     text.dispatchEvent(new Event('input'));
-    const checkbox: HTMLInputElement = fixture.nativeElement.querySelector('input[type=checkbox]');
-    checkbox.click();
+    const setNull: HTMLButtonElement = fixture.nativeElement.querySelector('.attribute-set-null');
+    setNull.click();
     fixture.detectChanges();
     expect(component.rows[0].group.controls.presence.value).toBe('null');
-    checkbox.click();
+    expect(component.rows[0].group.controls.text.value).toBe('');
+    expect(setNull.getAttribute('aria-pressed')).toBe('true');
+    const value: HTMLTextAreaElement = fixture.nativeElement.querySelector('textarea.attribute-value');
+    expect(value.disabled).toBe(false);
+    value.value = 'replacement';
+    value.dispatchEvent(new Event('input'));
     fixture.detectChanges();
-    expect(component.rows[0].group.controls.text.value).toBe('draft');
+    expect(component.rows[0].group.controls.text.value).toBe('replacement');
     expect(component.rows[0].group.controls.presence.value).toBe('value');
     expect(fixture.nativeElement.querySelector('.attribute-presence')).toBeNull();
   });
@@ -59,19 +66,18 @@ describe('FeatureAttributeFormComponent', () => {
     fixed.schema = {...fixed.schema!, nillable: true, fixedValue};
     fixture.componentRef.setInput('fields', [fixed]);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('input[type=checkbox]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.attribute-set-null')).toBeNull();
   });
 
-  it('restores an untouched absent field when null is checked and unchecked', () => {
+  it('allows an absent nullable field to be set to null', () => {
     const absent = field({value: undefined, present: false});
     absent.schema = {...absent.schema!, nillable: true};
     fixture.componentRef.setInput('fields', [absent]);
     fixture.detectChanges();
-    const checkbox: HTMLInputElement = fixture.nativeElement.querySelector('input[type=checkbox]');
-    checkbox.click();
-    checkbox.click();
-    expect(component.rows[0].group.controls.presence.value).toBe('absent');
-    expect(component.dirty).toBe(false);
+    const setNull: HTMLButtonElement = fixture.nativeElement.querySelector('.attribute-set-null');
+    setNull.click();
+    expect(component.rows[0].group.controls.presence.value).toBe('null');
+    expect(component.dirty).toBe(true);
   });
 
   it('shows omitted GML values as unknown without selecting null, and hides the warning when edited', () => {
@@ -79,16 +85,13 @@ describe('FeatureAttributeFormComponent', () => {
     unknown.schema = {...unknown.schema!, minOccurs: '0', nillable: true};
     fixture.componentRef.setInput('fields', [unknown]);
     fixture.detectChanges();
-    const checkbox: HTMLInputElement = fixture.nativeElement.querySelector('input[type=checkbox]');
-    expect(checkbox.checked).toBe(false);
+    const setNull: HTMLButtonElement = fixture.nativeElement.querySelector('.attribute-set-null');
     expect(fixture.nativeElement.querySelector('.attribute-read-unknown[role=status]').textContent)
       .toContain('featureAttribute.nullReadUnknown');
-    checkbox.click();
-    checkbox.click();
+    setNull.click();
     fixture.detectChanges();
-    expect(component.dirty).toBe(false);
-    expect(fixture.nativeElement.querySelector('.attribute-read-unknown[role=status]').textContent)
-      .toContain('featureAttribute.nullReadUnknown');
+    expect(component.rows[0].group.controls.presence.value).toBe('null');
+    expect(fixture.nativeElement.querySelector('.attribute-read-unknown[role=status]')).toBeNull();
     component.rows[0].group.controls.text.setValue('repaired');
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.attribute-read-unknown[role=status]')).toBeNull();
@@ -102,6 +105,133 @@ describe('FeatureAttributeFormComponent', () => {
     expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBe(false);
     component.submit(new Event('submit'));
     expect(apply).toHaveBeenCalledWith(new Map([['label', { presence: 'value', text: 'new' }]]));
+  });
+
+  it('requires a new portal selection and preserves its text code in the applied draft', () => {
+    const makeField = (name: string, value: string) => {
+      const original = field();
+      return {...original, name, value, verified: true, schema: {...original.schema!, name}};
+    };
+    fixture.componentRef.setInput('fields', [makeField('street', 'C1'), makeField('portal', '0010')]);
+    fixture.componentRef.setInput('fieldQueries', {
+      config: {version: 1, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        field: '{}portal', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}], trigger: {
+          mode: 'onDependencyChange', watchFields: ['{}street']
+        }, result: {mode: 'select', itemsPath: '', valuePath: 'id', labelPath: 'label', targetField: '{}portal'}
+      }]},
+      tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
+    });
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/proxy/1/2/WFS-SQL/72?street=C1').flush([{id: '0010', label: '10'}]);
+    expect(component.dirty).toBe(false);
+    component.rows[0].group.controls.text.setValue('A+B');
+    http.expectOne('/proxy/1/2/WFS-SQL/72?street=A%2BB').flush([{id: '0012', label: '12 bis'}]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('button[type=submit]').disabled).toBe(true);
+    const targetRow = fixture.nativeElement.querySelectorAll('.attribute-field')[1] as HTMLElement;
+    const select = targetRow.querySelector<HTMLSelectElement>('select.attribute-value')!;
+    select.value = '0';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(component.rows[1].group.controls.text.value).toBe('0012');
+    const apply = jest.spyOn(component.apply, 'emit');
+    fixture.nativeElement.querySelector('button[type=submit]').click();
+    expect(apply).toHaveBeenCalledWith(new Map([
+      ['street', {presence: 'value', text: 'A+B'}],
+      ['portal', {presence: 'value', text: '0012'}]
+    ]));
+    http.verify();
+  });
+
+  it('uses the destination field as a results dropdown and immediately replaces its preserved value', () => {
+    const makeField = (name: string, value: string) => {
+      const original = field();
+      return {...original, name, value, verified: true, schema: {...original.schema!, name}};
+    };
+    fixture.componentRef.setInput('fields', [makeField('street', 'C1'), makeField('portal', '0010')]);
+    fixture.componentRef.setInput('fieldQueries', {
+      config: {version: 1, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        field: '{}street', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}],
+        trigger: {mode: 'manual'},
+        result: {mode: 'select', itemsPath: '', valuePath: 'id', labelPath: 'label', targetField: '{}portal'}
+      }]},
+      tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
+    });
+    fixture.detectChanges();
+    const sourceRow = fixture.nativeElement.querySelector('.attribute-field');
+    sourceRow.querySelector('.attribute-query button').click();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/proxy/1/2/WFS-SQL/72?street=C1').flush([
+      {id: '0010', label: '10'}, {id: '0012', label: '12'}
+    ]);
+    fixture.detectChanges();
+    const rows = fixture.nativeElement.querySelectorAll('.attribute-field');
+    const targetRow = rows[1] as HTMLElement;
+    const dropdown = targetRow.querySelector<HTMLSelectElement>('select.attribute-value')!;
+    expect(dropdown).not.toBeNull();
+    expect(dropdown.value).toBe('-1');
+    expect(dropdown.options[0].textContent).toContain('0010');
+    expect(dropdown.options[0].disabled).toBe(true);
+    expect(dropdown.disabled).toBe(false);
+    dropdown.value = '1';
+    dropdown.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(component.rows[1].group.controls.text.value).toBe('0012');
+    expect(targetRow.textContent).not.toContain('wfsQuery.replace');
+    http.verify();
+  });
+
+  it('preserves and locks the destination value before results and after a query error', () => {
+    const makeField = (name: string, value: string) => {
+      const original = field();
+      return {...original, name, value, verified: true, schema: {...original.schema!, name}};
+    };
+    fixture.componentRef.setInput('fields', [makeField('street', 'C1'), makeField('portal', '0010')]);
+    fixture.componentRef.setInput('fieldQueries', {
+      config: {version: 1, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        field: '{}street', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}],
+        trigger: {mode: 'manual'},
+        result: {mode: 'select', itemsPath: '', valuePath: 'id', labelPath: 'label', targetField: '{}portal'}
+      }]},
+      tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
+    });
+    fixture.detectChanges();
+    const targetRow = fixture.nativeElement.querySelectorAll('.attribute-field')[1] as HTMLElement;
+    const dropdown = targetRow.querySelector<HTMLSelectElement>('select.attribute-value')!;
+    expect(dropdown.disabled).toBe(true);
+    expect(dropdown.options[0].textContent).toContain('0010');
+    expect(component.rows[1].group.controls.text.value).toBe('0010');
+    fixture.nativeElement.querySelector('.attribute-query button').click();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/proxy/1/2/WFS-SQL/72?street=C1').flush({}, {status: 500, statusText: 'Unavailable'});
+    fixture.detectChanges();
+    expect(dropdown.disabled).toBe(true);
+    expect(dropdown.options[0].textContent).toContain('0010');
+    expect(component.rows[1].group.controls.text.value).toBe('0010');
+    http.verify();
+  });
+
+  it('never renders a manual Consult button for debounce queries, including error states', () => {
+    const searchable = field({name: 'street'});
+    searchable.schema = {...searchable.schema!, name: 'street'};
+    searchable.verified = true;
+    fixture.componentRef.setInput('fields', [searchable]);
+    fixture.componentRef.setInput('fieldQueries', {
+      config: {version: 1, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        field: '{}street', queryTaskId: 72, inputs: [{parameter: 'q', fromSearch: true}],
+        trigger: {mode: 'debounce', minLength: 3, delayMs: 400},
+        result: {mode: 'show', itemsPath: '', displayPaths: ['label']}
+      }]},
+      tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
+    });
+    fixture.detectChanges();
+    const query = component.fieldQuery(component.rows[0])!;
+    for (const status of ['waiting', 'loading', 'empty', 'error', 'invalidResponse'] as const) {
+      query.status = status;
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.attribute-query button')).toBeNull();
+    }
   });
 
   it('renders enabled, labelled draft controls without mutating the feature', () => {

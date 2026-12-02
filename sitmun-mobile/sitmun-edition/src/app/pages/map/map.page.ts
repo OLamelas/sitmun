@@ -12,7 +12,7 @@ import { ActivatedRoute, NavigationExtras, Router } from "@angular/router";
 import { AuthorizationService } from "src/app/services/authorization.service";
 import { TreeNode, TreeviewService } from "src/app/services/treeview.service";
 import { NetworkService } from "src/app/services/network.service";
-import { WfsService } from "src/app/services/wfs.service";
+import { FeatureChange, WfsService } from "src/app/services/wfs.service";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { FormBuilder, FormGroup, Validators } from "@angular/forms";
 import { firstValueFrom, forkJoin } from "rxjs";
@@ -58,7 +58,12 @@ export class MapPage implements OnInit {
   bgTreeData: TreeNode[] = [];
   featureEditions: Record<
     string,
-    { inserts: any[]; deletes: any[]; updates: any[] }
+    {
+      inserts: any[];
+      deletes: any[];
+      updates: any[];
+      changes?: Record<string, FeatureChange>;
+    }
   > = {};
   saveErrors: { layerName: string; message: string; detail?: string }[] = [];
   saveSuccesses: { layerName: string; message: string }[] = [];
@@ -139,10 +144,18 @@ export class MapPage implements OnInit {
     this.networkService.addListener(this.updateNetworkStatus.bind(this));
     //datos mapa con conexión
     if (this.networkConnected) {
-      const profile = await this.authorizationService.getProfile(
-        this.app.id,
-        this.ter.id,
-      );
+      let profile;
+      try {
+        profile = await this.authorizationService.getProfile(
+          this.app.id,
+          this.ter.id,
+        );
+      } catch (error) {
+        if (error instanceof SessionExpiredError) {
+          return this.backToLogin();
+        }
+        throw error;
+      }
       if (this.downloadMap) {
         profile.trees = this.filterProfileTrees(
           profile.trees,
@@ -636,17 +649,39 @@ export class MapPage implements OnInit {
       this.centerMapByFeature(this.feature);
       this.addFeatureEdition(this.layerEdit.idLayer, "inserts");
     } else {
-      this.feature.setAttributes(this.featureAttr);
-      if (this.newGeometry) {
-        this.feature.setGeometry(this.newGeometry);
+      const change: FeatureChange = {
+        fields: this.changedFields(this.feature.getAttributes(), this.featureAttr),
+        geometry: !!this.newGeometry,
+      };
+      if (change.fields.length > 0 || change.geometry) {
+        this.feature.setAttributes(this.featureAttr);
+        if (this.newGeometry) {
+          this.feature.setGeometry(this.newGeometry);
+        }
+        this.addFeatureEdition(this.layerEdit.idLayer, "updates", change);
       }
-      console.log(`Editando feature con ID: ${this.feature.id}`);
-      this.addFeatureEdition(this.layerEdit.idLayer, "updates");
     }
     this.newPoint = false;
     this.unsavedChanges = false;
     this.newGeometry = null;
     return true;
+  }
+
+  private changedFields(
+    before: Record<string, any>,
+    after: Record<string, any>,
+  ): string[] {
+    const normalize = (key: string, value: any) => {
+      if (value === null || value === undefined || value === "") {
+        return null;
+      }
+      return this.currentEditionTask?.fields?.[key]?.type === "date"
+        ? this.toIsoDate(value)
+        : String(value);
+    };
+    return Object.keys(after).filter(
+      (key) => normalize(key, before[key]) !== normalize(key, after[key]),
+    );
   }
 
   centerMapByFeature(feature: any) {
@@ -699,9 +734,22 @@ export class MapPage implements OnInit {
   async addFeatureEdition(
     layer: string,
     operation: "inserts" | "deletes" | "updates",
+    change?: FeatureChange,
   ) {
     if (!this.featureEditions[layer]) {
       this.featureEditions[layer] = { inserts: [], deletes: [], updates: [] };
+    }
+    const edition = this.featureEditions[layer];
+    if (change && !edition.inserts.includes(this.feature)) {
+      const id = this.feature.getId();
+      const previous = edition.changes?.[id];
+      edition.changes = {
+        ...edition.changes,
+        [id]: {
+          fields: [...new Set([...(previous?.fields ?? []), ...change.fields])],
+          geometry: !!previous?.geometry || change.geometry,
+        },
+      };
     }
     //comprobar ediciones anteriores no guardadas
     if (operation === "updates") {
@@ -770,21 +818,20 @@ export class MapPage implements OnInit {
 
   //algunas propiedades de featureEditions dan problemas para serializar y guardar en la bbdd, necesario simplificar
   private serializeEditions(
-    featureEditions: Record<string, any[]>,
-  ): Record<string, any[]> {
-    const editions: Record<string, any[]> = {};
-
-    for (const [operation, features] of Object.entries(featureEditions)) {
-      editions[operation] = features.map((feature) => {
-        const object: Record<string, any> = {
-          id: feature.getId(),
-          attributes: feature.getAttributes(),
-          geometry: feature.getGeometry(),
-        };
-        return object;
-      });
-    }
-    return editions;
+    featureEditions: MapPage["featureEditions"][string],
+  ): Record<string, any> {
+    const simplify = (features: any[]) =>
+      features.map((feature) => ({
+        id: feature.getId(),
+        attributes: feature.getAttributes(),
+        geometry: feature.getGeometry(),
+      }));
+    return {
+      inserts: simplify(featureEditions.inserts),
+      deletes: simplify(featureEditions.deletes),
+      updates: simplify(featureEditions.updates),
+      ...(featureEditions.changes ? { changes: featureEditions.changes } : {}),
+    };
   }
 
   toggleExpand(node: TreeNode) {
@@ -961,12 +1008,7 @@ export class MapPage implements OnInit {
 
   private async recordUploadFailure(layerName: string, failure: UploadFailure) {
     if (failure.key === "map.sessionExpired") {
-      const text = await firstValueFrom(
-        this.languageService.translateTag(failure.key),
-      );
-      this.mapService.createToast(text, "danger", "top");
-      this.router.navigate(["home"]);
-      return;
+      return this.backToLogin();
     }
     const message = await firstValueFrom(
       this.languageService.translateTag(failure.key),
@@ -976,6 +1018,14 @@ export class MapPage implements OnInit {
       message,
       ...(failure.detail ? { detail: failure.detail } : {}),
     });
+  }
+
+  private async backToLogin() {
+    const text = await firstValueFrom(
+      this.languageService.translateTag("map.sessionExpired"),
+    );
+    this.mapService.createToast(text, "danger", "top");
+    this.router.navigate(["home"]);
   }
 
   saveMap() {

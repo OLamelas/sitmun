@@ -128,6 +128,7 @@ API-only through the gateway; does not start the Ionic web shells. Starts backen
 | `mobile/proxy-auth.spec.ts` | The middleware rejects a missing bearer, an access token as proxy credential, and a wrong territory | |
 | `mobile/mbtiles-auth.spec.ts` | MBTiles estimate and create through the middleware with an opaque job handle; direct `/mbtiles` is not routed | |
 | `mobile/touristic-public.spec.ts` | Anonymous clients list touristic apps; private profiles are denied | |
+| `mobile/proxy-token-renewal.spec.ts` | A proxy-token request through the middleware is allowed, the same token expired gets 401, and a token reissued from the same access token is allowed again | [#196](https://github.com/sitmun/sitmun/issues/196) |
 
 ### Mobile Android (`pnpm run e2e:mobile:android`)
 

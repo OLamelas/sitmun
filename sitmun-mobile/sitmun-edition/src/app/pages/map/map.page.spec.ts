@@ -1,6 +1,10 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
+
 import { of } from 'rxjs';
+import { SessionExpiredError } from 'src/app/services/login.service';
+
+import { MapPage } from './map.page';
 
 jest.mock('@ionic/angular', () => ({
   AlertController: class {},
@@ -15,7 +19,6 @@ jest.mock('@capacitor/camera', () => ({
 jest.mock('@capacitor/geolocation', () => ({ Geolocation: {} }));
 jest.mock('@capacitor/filesystem', () => ({ Filesystem: {}, Directory: {} }));
 
-import { MapPage } from './map.page';
 
 describe('MapPage point form', () => {
   function barePage(): MapPage {
@@ -231,5 +234,111 @@ describe('MapPage edition deletes', () => {
       deletes: [existing],
       updates: [],
     });
+  });
+});
+
+describe('MapPage existing point edits (#188)', () => {
+  function editPage(serverAttributes: Record<string, unknown>, formValue: Record<string, unknown>) {
+    const page = Object.create(MapPage.prototype) as any;
+    page.app = { id: 'app' };
+    page.ter = { id: 'ter' };
+    page.newPoint = false;
+    page.newGeometry = null;
+    page.featureEditions = {};
+    page.layerEdit = { idLayer: 'layer/1' };
+    page.currentEditionTask = {
+      fields: {
+        nom: { type: 'text' },
+        foto: { type: 'image' },
+        num_visitants: { type: 'number' },
+        data_visita: { type: 'date' },
+      },
+    };
+    page.databaseService = {
+      insertEdition: jest.fn(async () => {}),
+      deleteEditionsByLayer: jest.fn(async () => {}),
+    };
+    let attributes = { ...serverAttributes };
+    const geometry = { type: 'Point', coordinates: [434123.123456789, 4412345.987654321] };
+    page.feature = {
+      getId: () => 'punts_prova.7',
+      getAttributes: () => attributes,
+      setAttributes: jest.fn((next: Record<string, unknown>) => {
+        attributes = { ...attributes, ...next };
+      }),
+      getGeometry: () => geometry,
+      setGeometry: jest.fn(),
+    };
+    page.featureAttrForm = { value: formValue };
+    return page;
+  }
+
+  const server = {
+    nom: 'Talaiot',
+    foto: 'data:image/jpeg;base64,AAAA',
+    num_visitants: 0,
+    data_visita: '2026-10-24Z',
+  };
+
+  it('records only the field the user changed and leaves the geometry alone', async () => {
+    const page = editPage(server, {
+      nom: 'Talaiot nou',
+      foto: 'data:image/jpeg;base64,AAAA',
+      num_visitants: 0,
+      data_visita: '2026-10-24',
+    });
+
+    await page.saveFeature();
+
+    expect(page.featureEditions['layer/1'].updates).toEqual([page.feature]);
+    expect(page.featureEditions['layer/1'].changes).toEqual({
+      'punts_prova.7': { fields: ['nom'], geometry: false },
+    });
+    expect(page.feature.setGeometry).not.toHaveBeenCalled();
+    const persisted = JSON.parse(page.databaseService.insertEdition.mock.calls[0][3]);
+    expect(persisted.changes).toEqual({ 'punts_prova.7': { fields: ['nom'], geometry: false } });
+  });
+
+  it('adds the geometry and keeps earlier changed fields when the point is moved later', async () => {
+    const page = editPage(server, { ...server, nom: 'Talaiot nou', data_visita: '2026-10-24' });
+    await page.saveFeature();
+
+    page.featureAttrForm = { value: { ...server, nom: 'Talaiot nou', data_visita: '2026-10-24' } };
+    page.newGeometry = { type: 'Point', coordinates: [1, 2] };
+    await page.saveFeature();
+
+    expect(page.featureEditions['layer/1'].updates).toEqual([page.feature]);
+    expect(page.featureEditions['layer/1'].changes).toEqual({
+      'punts_prova.7': { fields: ['nom'], geometry: true },
+    });
+  });
+
+  it('records nothing when the form is saved without changes', async () => {
+    const page = editPage(server, { ...server, data_visita: '2026-10-24' });
+
+    await page.saveFeature();
+
+    expect(page.featureEditions['layer/1']).toBeUndefined();
+    expect(page.databaseService.insertEdition).not.toHaveBeenCalled();
+  });
+});
+
+describe('MapPage expired session (#195)', () => {
+  it('sends the user to login with the session message when the profile request finds the session expired', async () => {
+    const page = Object.create(MapPage.prototype) as any;
+    page.app = { id: 1 };
+    page.ter = { id: 2 };
+    page.networkService = { getStatus: async () => true, addListener: jest.fn() };
+    page.authorizationService = { getProfile: jest.fn(async () => { throw new SessionExpiredError(); }) };
+    page.languageService = { translateTag: jest.fn(() => of('Session expired, please log in again')) };
+    page.mapService = { createToast: jest.fn() };
+    page.router = { navigate: jest.fn() };
+    page.databaseService = { getEditionsByAppAndTer: jest.fn(async () => []) };
+
+    await page.initPage();
+
+    expect(page.languageService.translateTag).toHaveBeenCalledWith('map.sessionExpired');
+    expect(page.mapService.createToast).toHaveBeenCalledWith('Session expired, please log in again', 'danger', 'top');
+    expect(page.router.navigate).toHaveBeenCalledWith(['home']);
   });
 });

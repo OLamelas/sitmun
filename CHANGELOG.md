@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Stack
 
+- **Release**: Each published `front`, `backend`, `proxy`, and `mbtiles` image carries an SBOM and a provenance attestation for `linux/amd64` and `linux/arm64` ([#287](https://github.com/sitmun/sitmun/issues/287)). See `RELEASE.md` § Images.
 - **Dependencies**: `pnpm-lock.yaml` resolves `tar` 7.5.24, `cross-spawn` 7.1.2, and `engine.io` 6.6.13, the security updates from [#482](https://github.com/sitmun/sitmun/pull/482), [#483](https://github.com/sitmun/sitmun/pull/483), and [#485](https://github.com/sitmun/sitmun/pull/485).
 - **Build**: The backend no longer applies the unused Liquibase Gradle plugin (`org.liquibase.gradle`). Migrations still run through Spring Boot.
 - **Build**: The backend build info no longer records the build time, so an unchanged backend does not rerun its tests. `/api/dashboard/info` no longer returns `build.time`.

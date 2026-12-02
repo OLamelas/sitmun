@@ -68,6 +68,19 @@ class PublishedImagesTest(unittest.TestCase):
         self.assertIn("imagetools create", script)
         self.assertIn("image-index-annotations.sh", script)
 
+    def test_published_images_carry_an_sbom_and_provenance(self) -> None:
+        # BuildKit attaches both to the index as unknown/unknown manifests (#287).
+        script = (ROOT / "tools/scripts/publish-images.sh").read_text(encoding="utf-8")
+        build = script.split("docker compose", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("--sbom=true", build)
+        self.assertIn("--provenance=mode=max", build)
+        self.assertIn("for attestation in SBOM Provenance", script)
+        self.assertIn('--format "{{json .${attestation}}}"', script)
+        self.assertIn("has(\"linux/amd64\") and has(\"linux/arm64\")", script)
+        release = (ROOT / "RELEASE.md").read_text(encoding="utf-8")
+        self.assertIn("{{json .SBOM}}", release)
+        self.assertIn("{{json .Provenance}}", release)
+
     def test_publish_workflow_pushes_1_3_0_and_makes_the_packages_public(self) -> None:
         text = (ROOT / ".github/workflows/publish-images.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", text)

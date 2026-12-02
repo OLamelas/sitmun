@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Stack
 
+- **Dependencies**: `pnpm-lock.yaml` resolves `tar` 7.5.24, `cross-spawn` 7.1.2, and `engine.io` 6.6.13, the security updates from [#482](https://github.com/sitmun/sitmun/pull/482), [#483](https://github.com/sitmun/sitmun/pull/483), and [#485](https://github.com/sitmun/sitmun/pull/485).
 - **Build**: The backend no longer applies the unused Liquibase Gradle plugin (`org.liquibase.gradle`). Migrations still run through Spring Boot.
 - **Tooling**: On macOS, the Colima `oracle-xe` profile runs the Oracle 11 or 21 database and nothing else. `dump_1_2_9_databasechangelog.sh` and `fresh-vs-upgraded.sh` run Liquibase in the host's Docker against the published port, on every engine. `build_upgrade_db_image.sh` refuses `oracle-11` and `oracle-21` on macOS. `test_colima_db_only.py` enforces it.
 - **Upgrade**: [docs/upgrade/README.md](docs/upgrade/README.md) is one guide for upgrading an installed version to the current one, in three steps: back up, run the read-only check `docs/upgrade/sql/upgrade-check.<dialect>.sql`, start the current version. The check names the installed version and what to fix. It replaces the 1.2.8 and 1.2.9 hop guides. A 1.2.2 to 1.2.7 database now upgrades without installing 1.2.9 first.

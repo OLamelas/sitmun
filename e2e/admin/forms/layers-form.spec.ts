@@ -3,6 +3,7 @@ import {
   control,
   gotoCreateForm,
   saveAndCaptureId,
+  saveUpdate,
   touchAndClear,
   uniqueValue,
   waitForFormReady,
@@ -233,5 +234,89 @@ test.describe('Layers form', () => {
 
     await openLayersRelationTab(page, TREES_TAB);
     await expect.poll(() => relationGets.treeNodes.length, { timeout: 15_000 }).toBeGreaterThan(0);
+
+    await openLayersRelationTab(page, TERRITORIES_TAB);
+    await openLayersRelationTab(page, PERMISSIONS_TAB);
+    expect(relationGets.availabilities, 'revisiting a tab must not reload it').toHaveLength(1);
+    expect(relationGets.permissions, 'revisiting a tab must not reload it').toHaveLength(1);
+  });
+
+  test('saving keeps unvisited relations and sends edits from visited tabs', async ({
+    page,
+    request,
+    createdResources,
+  }) => {
+    const name = uniqueValue('e2e-layer-lazy-save');
+    const layer = await request.post('/backend/api/cartographies', {
+      headers: ADMIN_JSON,
+      data: {
+        name,
+        layers: [uniqueValue('e2e-wms-layer')],
+        queryableFeatureAvailable: false,
+        queryableFeatureEnabled: false,
+        useAllStyles: false,
+        blocked: false,
+        service: `http://localhost/api/services/${await serviceIdByName(request, 'PNOA')}`,
+      },
+    });
+    expect(layer.ok(), `POST cartography: ${layer.status()} ${await layer.text()}`).toBeTruthy();
+    const id = Number(layer.headers().location?.match(/\/cartographies\/(\d+)/)?.[1]);
+    expect(id).toBeGreaterThan(0);
+    createdResources.push({ collection: 'cartographies', id });
+
+    const territories = (await listEmbeddedTerritories(request)).slice(0, 2);
+    expect(territories).toHaveLength(2);
+    for (const territory of territories) {
+      const create = await request.post('/backend/api/cartography-availabilities', {
+        headers: ADMIN_JSON,
+        data: {
+          cartography: `http://localhost/api/cartographies/${id}`,
+          territory: `http://localhost/api/territories/${territory.id}`,
+        },
+      });
+      expect(create.status(), await create.text()).toBe(201);
+    }
+
+    // Details-only save: the never-opened Territories tab must keep both rows.
+    await page.goto(`/#/layers/${id}/layersForm`);
+    await waitForFormReady(page, 'name');
+    await control(page, 'name').fill(`${name}-renamed`);
+    await saveUpdate(page, 'cartographies', id);
+    expect(await availabilityCount(request, id)).toBe(2);
+
+    // Edit in Territories, leave the tab, then save: the delete is still sent.
+    await openLayersRelationTab(page, TERRITORIES_TAB);
+    const panel = page.getByRole('tabpanel', { name: TERRITORIES_TAB });
+    const row = panel.locator('.ag-center-cols-container .ag-row').first();
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await row.locator('.ag-checkbox-input').check();
+    await panel.locator('button').filter({ has: page.locator('mat-icon', { hasText: 'delete' }) }).first().click();
+    await openLayersRelationTab(page, PERMISSIONS_TAB);
+    await expect(page.getByTestId('form-save')).toBeEnabled({ timeout: 10_000 });
+    await page.getByTestId('form-save').click();
+
+    await expect.poll(() => availabilityCount(request, id), { timeout: 15_000 }).toBe(1);
   });
 });
+
+const ADMIN_JSON = { 'X-SITMUN-Client': 'admin', 'Content-Type': 'application/json' };
+
+async function serviceIdByName(request: APIRequestContext, name: string): Promise<number> {
+  const response = await request.get('/backend/api/services?size=200', {
+    headers: { 'X-SITMUN-Client': 'admin' },
+  });
+  expect(response.ok(), `GET services: ${response.status()}`).toBeTruthy();
+  const body = (await response.json()) as { _embedded?: { services?: Array<{ id: number; name: string }> } };
+  const service = body._embedded?.services?.find((item) => item.name === name);
+  expect(service, `service ${name}`).toBeDefined();
+  return service!.id;
+}
+
+async function availabilityCount(request: APIRequestContext, cartographyId: number): Promise<number> {
+  const response = await request.get(`/backend/api/cartographies/${cartographyId}/availabilities`, {
+    headers: { 'X-SITMUN-Client': 'admin' },
+  });
+  expect(response.ok(), `GET availabilities: ${response.status()}`).toBeTruthy();
+  const body = (await response.json()) as { _embedded?: Record<string, unknown[]> };
+  return Object.values(body._embedded ?? {}).flat().length;
+}

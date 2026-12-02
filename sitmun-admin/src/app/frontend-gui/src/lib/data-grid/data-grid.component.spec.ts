@@ -57,6 +57,27 @@ describe('DataGridComponent', () => {
     expect(component.rowData).toEqual([{id: 1, name: 'row'}]);
   });
 
+  it('fetches client-side rows once when the grid first renders (#153)', async () => {
+    const getAll = jest.fn(() => of([{id: 1, name: 'row'}]));
+    component.getAll = getAll;
+
+    component.gridOptions = {};
+    const api = {
+      updateGridOptions: jest.fn(),
+      setGridOption: jest.fn(),
+      addEventListener: jest.fn(),
+      isDestroyed: () => false,
+    };
+
+    // Angular lifecycle order: ngOnInit, then AG Grid's gridReady.
+    component.ngOnInit();
+    component.onGridReady({api, columnApi: {}});
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(component.rowData).toEqual([{id: 1, name: 'row'}]);
+    expect(getAll).toHaveBeenCalledTimes(1);
+  });
+
   it('skips loadData when row model is infinite', () => {
     component.rowModelMode = 'infinite';
     component.loadData();
@@ -166,7 +187,7 @@ describe('DataGridComponent', () => {
     expect(() => component.ngOnInit()).not.toThrow();
     tick();
 
-    expect(component.loadData).toHaveBeenCalledTimes(1);
+    expect(component.loadData).not.toHaveBeenCalled();
     expect(component.params).toBeUndefined();
   }));
 

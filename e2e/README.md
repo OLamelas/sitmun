@@ -75,6 +75,7 @@ Specs under `e2e/viewer/`. Every project depends on `viewer-setup`.
 | `viewer-print` | `print-map.spec.ts` | Print preview page sizes, scrolling and buttons | [sitmun-viewer-app#160](https://github.com/sitmun/sitmun-viewer-app/issues/160), [#181](https://github.com/sitmun/sitmun-viewer-app/issues/181), [#182](https://github.com/sitmun/sitmun-viewer-app/issues/182) |
 | `viewer-gfi-fields` | `gfi-field-list.spec.ts` | GetFeatureInfo include list with a more-info link | |
 | `viewer-gfi-fields` | `gfi-node-consultable.spec.ts` | A non-queryable tree node, or the Capas GFI toggle off, sends no GetFeatureInfo | [#377](https://github.com/sitmun/sitmun/issues/377) |
+| `viewer-gfi-fields` | `gfi-shared-service-parameters.spec.ts` | One identify over two layers of one service asks each on its own address, lists both, and keeps a layer filter on its layer | [#202](https://github.com/sitmun/sitmun/issues/202) |
 | `viewer-gfi` | `gfi-html-embed.spec.ts` | HTML GetFeatureInfo iframes respect `X-Frame-Options` | [sitmun-viewer-app#169](https://github.com/sitmun/sitmun-viewer-app/issues/169) |
 | `viewer-sql-query` | `sql-query-binding.spec.ts` | SQL task parameter binding, validation and the 1000-row cap | |
 | `viewer-parameters` | `parameter-scope.spec.ts` | WMS, GETMAP and INFO parameters reach only their operations | |

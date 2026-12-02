@@ -10,6 +10,8 @@
  * - GetFeatureInfo advertised in capabilities (application/json) so SITNA sets INFO_FORMAT;
  *   wrap.getFeatureInfo only parses when Content-Type equals that param.
  * - GetFeatureInfo for 34_TOPO_TX / tu007rts_ccavalls → JSON FeatureCollection (or XML fixture)
+ * - GetFeatureInfo for 03_ALTI_LN alone → JSON FeatureCollection (#202 guard)
+ * - /last-query → names and values of recent upstream queries
  *
  * /wfs (same process): WFS 2.0.0 GetCapabilities with GetFeature GET and no CountDefault,
  * plus GetFeature GML2 for type e2e_wfs_point (include-list fields code and place, plus secret).
@@ -65,6 +67,19 @@ const GFI_JSON = JSON.stringify({
   ],
 });
 
+/** Altimetría (GEO 10007) answer for the shared-service identify guard (#202). */
+const GFI_ALTI_JSON = JSON.stringify({
+  type: 'FeatureCollection',
+  crs: { type: 'name', properties: { name: 'EPSG:25831' } },
+  features: [
+    {
+      type: 'Feature',
+      id: '03_ALTI_LN.1',
+      geometry: { type: 'Point', coordinates: [422500, 4608500] },
+      properties: { id: 2, name: 'e2e-gfi-alti' },
+    },
+  ],
+});
 
 const { hostname: HOST, port: PORT } = new URL(urls.wmsStub);
 const USER = 'e2e-wms';
@@ -334,11 +349,15 @@ function requestNameOf(url) {
   return (url.searchParams.get('REQUEST') || url.searchParams.get('request') || '').toLowerCase();
 }
 
-let lastQuery = { request: '', names: [] };
+let lastQuery = { request: '', names: [], query: {} };
 const recentQueries = [];
 
 function rememberQuery(url) {
-  lastQuery = { request: requestNameOf(url), names: [...url.searchParams.keys()] };
+  lastQuery = {
+    request: requestNameOf(url),
+    names: [...url.searchParams.keys()],
+    query: Object.fromEntries(url.searchParams),
+  };
   recentQueries.push(lastQuery);
   if (recentQueries.length > 20) {
     recentQueries.shift();
@@ -510,6 +529,16 @@ const server = createServer((req, res) => {
       );
       const isTopo = queryLayers.includes('34_topo_tx');
       const isCcavalls = queryLayers.includes('tu007rts_ccavalls');
+      const isAlti = queryLayers.includes('03_alti_ln');
+      if (isAlti && !isTopo && infoFormatLower.includes('json')) {
+        res.writeHead(200, {
+          'Content-Type': infoFormat,
+          'X-E2E-Upstream': 'secured-wms-gfi',
+          ...cors,
+        });
+        res.end(GFI_ALTI_JSON);
+        return;
+      }
       if (!isTopo && !isCcavalls) {
         res.writeHead(200, {
           'Content-Type': infoFormat || 'application/json',

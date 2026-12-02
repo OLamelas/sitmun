@@ -159,7 +159,7 @@ export default defineConfig({
     },
     {
       name: 'viewer-gfi-fields',
-      testMatch: /gfi-(?:field-list|node-consultable)\.spec\.ts/,
+      testMatch: /gfi-(?:field-list|node-consultable|shared-service-parameters)\.spec\.ts/,
       dependencies: ['viewer-setup'],
       use: { ...devices['Desktop Chrome'] },
     },

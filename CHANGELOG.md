@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 #### Stack
 
+- **E2E**: `gfi-shared-service-parameters.spec.ts` checks that one identify over two layers of one service, one with its own `CQL_FILTER`, asks each layer on its own proxy address, gets both answers, and sends the filter only with its layer ([#202](https://github.com/sitmun/sitmun/issues/202)). Since 1.3.0 the viewer no longer joins them on the shared service address, which the proxy refused with 403.
 - **CI**: An upgrade from 1.3.0 runs on PostgreSQL 12, PostgreSQL 16, and Oracle 23ai. It installs the published 1.3.0 backend image, then checks that this tree's backend starts on that database and that every 1.3.0 changeset keeps its checksum.
 - **MIA**: A More Info Advanced child task can map `clickX` and `clickY`, the map coordinates of the identify click. `e2e/viewer/mia-sql-coordinates.spec.ts` binds them in a SQL child ([#359](https://github.com/sitmun/sitmun/issues/359)).
 - **E2E**: `viewer-embedded` opens the embedded map without login, in a cross-origin `iframe`, and for a non-public app; the map now uses the address language ([#416](https://github.com/sitmun/sitmun/issues/416)). See `sitmun-viewer/CHANGELOG.md`.

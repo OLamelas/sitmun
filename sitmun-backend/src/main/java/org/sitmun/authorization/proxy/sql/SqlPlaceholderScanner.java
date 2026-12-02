@@ -27,6 +27,14 @@ public final class SqlPlaceholderScanner {
   private SqlPlaceholderScanner() {}
 
   public static SqlScan scan(String sql, Set<String> declaredNames, Set<String> systemNames) {
+    return scan(sql, declaredNames, systemNames, Set.of("SELECT"));
+  }
+
+  public static SqlScan scanWrite(String sql, Set<String> declaredNames, Set<String> systemNames) {
+    return scan(sql, declaredNames, systemNames, Set.of("INSERT", "UPDATE", "DELETE"));
+  }
+
+  private static SqlScan scan(String sql, Set<String> declaredNames, Set<String> systemNames, Set<String> verbs) {
     String text = stripTrailingWhitespace(sql == null ? "" : sql);
     List<SqlScan.Placement> placements = new ArrayList<>();
     List<SqlScan.Violation> violations = new ArrayList<>();
@@ -101,7 +109,7 @@ public final class SqlPlaceholderScanner {
         String word = text.substring(start, i);
         if (!sawWord) {
           sawWord = true;
-          if (!word.equalsIgnoreCase("SELECT")) {
+          if (!verbs.contains(word.toUpperCase(java.util.Locale.ROOT))) {
             violations.add(new SqlScan.Violation(NOT_SELECT, word, start, i));
           }
         }

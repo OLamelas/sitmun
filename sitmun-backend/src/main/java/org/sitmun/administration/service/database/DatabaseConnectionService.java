@@ -47,6 +47,12 @@ public class DatabaseConnectionService {
       @NotNull String query,
       @NotNull List<JdbcParameter> parameters)
       throws DatabaseSQLException {
+    return executeBounded(connection, query, parameters, false);
+  }
+
+  public BoundedQuery executeBounded(
+      DatabaseConnection connection, String query, List<JdbcParameter> parameters, boolean exactLabels)
+      throws DatabaseSQLException {
     List<Map<String, Object>> result = new ArrayList<>();
     boolean[] truncated = {false};
     try (Connection con = openConnection(connection)) {
@@ -54,14 +60,15 @@ public class DatabaseConnectionService {
       con.setAutoCommit(false);
       con.setReadOnly(true);
       try {
-        executePreparedStatement(con, query, parameters, result, truncated);
+        executePreparedStatement(con, query, parameters, result, truncated, exactLabels);
       } finally {
         con.rollback();
         con.setReadOnly(false);
         con.setAutoCommit(autoCommit);
       }
     } catch (SQLException | ClassNotFoundException e) {
-      log.error("Error getting connection: {}", e.getMessage(), e);
+      if (exactLabels) log.warn("WFS action read failed: {}", e.getClass().getSimpleName());
+      else log.error("Error getting connection: {}", e.getMessage(), e);
       if (e instanceof SQLException sqlException) {
         throw new DatabaseSQLException(sqlException);
       }
@@ -82,7 +89,8 @@ public class DatabaseConnectionService {
       String query,
       List<JdbcParameter> parameters,
       List<Map<String, Object>> result,
-      boolean[] truncated)
+      boolean[] truncated,
+      boolean exactLabels)
       throws DatabaseSQLException {
     try (PreparedStatement stmt = connection.prepareStatement(query)) {
       JdbcBindings.applyLimits(stmt, maxRows, queryTimeoutSeconds);
@@ -90,23 +98,23 @@ public class DatabaseConnectionService {
       for (int index = 0; index < parameters.size(); index++) {
         JdbcBindings.bind(stmt, index + 1, parameters.get(index), product);
       }
-      retrieveResultSetMetadata(stmt, result, truncated);
+      retrieveResultSetMetadata(stmt, result, truncated, exactLabels);
     } catch (SQLException e) {
-      log.error("Error in prepared statement: {}", e.getMessage(), e);
+      if (!exactLabels) log.error("Error in prepared statement: {}", e.getMessage(), e);
       throw new DatabaseSQLException(e);
     }
   }
 
   private void retrieveResultSetMetadata(
-      PreparedStatement stmt, List<Map<String, Object>> result, boolean[] truncated)
+      PreparedStatement stmt, List<Map<String, Object>> result, boolean[] truncated, boolean exactLabels)
       throws SQLException {
     try (ResultSet resultSet = stmt.executeQuery()) {
-      appendRows(resultSet, result, truncated);
+      appendRows(resultSet, result, truncated, exactLabels);
     }
   }
 
   private void appendRows(
-      ResultSet resultSet, List<Map<String, Object>> result, boolean[] truncated)
+      ResultSet resultSet, List<Map<String, Object>> result, boolean[] truncated, boolean exactLabels)
       throws SQLException {
     ResultSetMetaData metadata = resultSet.getMetaData();
     int cap = JdbcBindings.rowCap(maxRows);
@@ -120,7 +128,7 @@ public class DatabaseConnectionService {
         Object value = resultSet.getObject(i);
         // H2/Oracle uppercase unquoted aliases; Plantilla templates use lowercase keys (Postgres).
         String label = metadata.getColumnLabel(i);
-        row.put(label == null ? null : label.toLowerCase(Locale.ROOT), value);
+        row.put(label == null || exactLabels ? label : label.toLowerCase(Locale.ROOT), value);
       }
       result.add(row);
     }

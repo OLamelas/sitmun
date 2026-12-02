@@ -43,7 +43,12 @@ public class SqlTaskBinder {
       List<TaskParameter> declared,
       Map<String, String> clientValues,
       RequestCoordinates coordinates) {
-    return bind(sql, declared, clientValues, name -> resolve(name, coordinates));
+    return bind(sql, declared, clientValues, name -> resolve(name, coordinates), false);
+  }
+
+  public BoundSql bindWrite(String sql, List<TaskParameter> declared, Map<String, String> clientValues,
+      RequestCoordinates coordinates) {
+    return bind(sql, declared, clientValues, name -> resolve(name, coordinates), true);
   }
 
   /** Binds {@code #{VAR}} from operator-supplied values instead of the request session. */
@@ -52,14 +57,14 @@ public class SqlTaskBinder {
       List<TaskParameter> declared,
       Map<String, String> clientValues,
       Map<String, String> systemValues) {
-    return bind(sql, declared, clientValues, name -> operatorSystem(name, systemValues));
+    return bind(sql, declared, clientValues, name -> operatorSystem(name, systemValues), false);
   }
 
   private BoundSql bind(
       String sql,
       List<TaskParameter> declared,
       Map<String, String> clientValues,
-      Function<String, Object> systemValues) {
+      Function<String, Object> systemValues, boolean writing) {
     if (!StringUtils.hasText(sql)) {
       return new BoundSql(sql, List.of());
     }
@@ -69,7 +74,8 @@ public class SqlTaskBinder {
     }
     Map<String, String> system = systemVariableResolver.getAvailableVariables();
     Set<String> systemNames = system == null ? Set.of() : system.keySet();
-    SqlScan scan = SqlPlaceholderScanner.scan(sql, declaredNames, systemNames);
+    SqlScan scan = writing ? SqlPlaceholderScanner.scanWrite(sql, declaredNames, systemNames)
+        : SqlPlaceholderScanner.scan(sql, declaredNames, systemNames);
     List<String> blocking = new ArrayList<>();
     for (SqlScan.Violation violation : scan.violations()) {
       if (!SqlPlaceholderScanner.UNUSED.equals(violation.code())) {
@@ -210,7 +216,11 @@ public class SqlTaskBinder {
     return Boolean.FALSE.equals(parameter.required());
   }
 
-  private static String dataType(TaskParameter parameter) {
+  public static boolean needsClientValue(TaskParameter parameter) {
+    return !parameter.providedFlag() && !StringUtils.hasText(parameter.rawValue()) && !optional(parameter);
+  }
+
+  public static String dataType(TaskParameter parameter) {
     Object explicit = parameter.raw().get("dataType");
     if (explicit != null && DATA_TYPES.contains(String.valueOf(explicit))) {
       return String.valueOf(explicit);

@@ -42,6 +42,7 @@ public class ProxyMiddlewareConfiguration {
     configuration.addAllowedOriginPattern("*");
     configuration.addAllowedMethod("*");
     configuration.addAllowedHeader("*");
+    configuration.addExposedHeader(org.sitmun.proxy.contract.ProxyHeaders.TRUNCATED);
     configuration.setAllowCredentials(true);
 
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

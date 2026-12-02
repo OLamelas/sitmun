@@ -131,9 +131,13 @@ public class HttpRequestExecutor implements RequestExecutor {
             baseUrl, 502, "application/problem+json", upstreamAuthorizationFailure());
       }
       ResponseBody responseBody = r.body();
-      byte[] bytes = responseBody == null ? null : responseBody.bytes();
+      byte[] bytes = responseBody == null ? null : readResponse(responseBody);
       publish(httpRequest, r.code(), contentType, bytes, null, started);
-      return new RequestExecutorResponseImpl<>(baseUrl, r.code(), contentType, bytes);
+      var result = new RequestExecutorResponseImpl<>(baseUrl, r.code(), contentType, bytes);
+      if (sendOnce && "true".equalsIgnoreCase(r.header(org.sitmun.proxy.contract.ProxyHeaders.TRUNCATED))) {
+        result.addHeader(org.sitmun.proxy.contract.ProxyHeaders.TRUNCATED, "true");
+      }
+      return result;
     } catch (IOException e) {
       publish(httpRequest, null, null, null, e, started);
       log.error("Upstream request failed with exception type {}", e.getClass().getSimpleName());
@@ -249,6 +253,15 @@ public class HttpRequestExecutor implements RequestExecutor {
       used = result.getUsedVariables();
     }
     return appendQueryParameters(expanded, used);
+  }
+
+  private byte[] readResponse(ResponseBody response) throws IOException {
+    if (!sendOnce || body != null) return response.bytes();
+    int limit = 2_097_152;
+    if (response.contentLength() > limit) throw new IOException("WFS read response size limit");
+    byte[] data = response.byteStream().readNBytes(limit + 1);
+    if (data.length > limit) throw new IOException("WFS read response size limit");
+    return data;
   }
 
   private String appendQueryParameters(String expanded, Set<String> used) {

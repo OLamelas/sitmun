@@ -8,6 +8,11 @@ import static org.sitmun.proxy.middleware.dto.ProxyProblemResponses.emptyBackend
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.Base64;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.sitmun.proxy.middleware.dto.ConfigProxyDto;
 import org.sitmun.proxy.middleware.dto.ConfigProxyRequestDto;
@@ -36,6 +41,8 @@ public class RequestConfigurationService {
   private final RestTemplate restTemplate;
   private final RequestExecutorService requestExecutorService;
   private final ObjectMapper objectMapper;
+  private final ThreadPoolExecutor wfsReceipts = new ThreadPoolExecutor(0, 2, 30, TimeUnit.SECONDS,
+      new ArrayBlockingQueue<>(16), new ThreadPoolExecutor.CallerRunsPolicy());
 
   @Value("${sitmun.backend.config.url}")
   private String configUrl;
@@ -106,7 +113,11 @@ public class RequestConfigurationService {
         log.info("Requesting data from the final service");
         ProxyCheckSubject.set(subjectFor(appId, type, typeId));
         try {
-          return requestExecutorService.executeRequest(url, configProxyDto.getPayload());
+          var result = "WFS-API".equalsIgnoreCase(type)
+              ? requestExecutorService.executeRequest(url, configProxyDto.getPayload(), true)
+              : requestExecutorService.executeRequest(url, configProxyDto.getPayload());
+          recordWfsSave(configProxyRequest, token, result, configProxyDto.getWfsSaveReservation());
+          return result;
         } finally {
           ProxyCheckSubject.clear();
         }
@@ -116,6 +127,34 @@ public class RequestConfigurationService {
     } else {
       return response;
     }
+  }
+
+  @PreDestroy
+  void stopWfsReceiptDelivery() { wfsReceipts.shutdown(); }
+
+  private void recordWfsSave(ConfigProxyRequestDto request, String token, ResponseEntity<?> result,
+      String reservationId) {
+    if (!"WFS".equalsIgnoreCase(request.getType()) || request.getCartographyId() == null
+        || !StringUtils.hasText(token) || !"POST".equals(request.getMethod())
+        || request.getRequestBody() == null || !result.getStatusCode().is2xxSuccessful()
+        || !(result.getBody() instanceof byte[] body) || body.length > 1_048_576) return;
+    wfsReceipts.execute(() -> {
+      var headers = new HttpHeaders();
+      headers.setBearerAuth(token);
+      headers.set(PROXY_MIDDLEWARE_KEY, secret);
+      headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+      var content = new java.util.LinkedHashMap<String, String>();
+      content.put("request", request.getRequestBody());
+      content.put("responseBase64", Base64.getEncoder().encodeToString(body));
+      if (reservationId != null) content.put("reservationId", reservationId);
+      try {
+        restTemplate.exchange(configUrl.replaceFirst("/+$", "") + "/wfs-actions/{app}/{territory}/{cartography}/saved",
+            HttpMethod.POST, new HttpEntity<>(content, headers), Void.class,
+            request.getAppId(), request.getTerId(), request.getCartographyId());
+      } catch (Exception failure) {
+        log.debug("WFS receipt was not delivered: {}", failure.getClass().getSimpleName());
+      }
+    });
   }
 
   private ResponseEntity<?> configRequest(ConfigProxyRequestDto configRequest, String token) {

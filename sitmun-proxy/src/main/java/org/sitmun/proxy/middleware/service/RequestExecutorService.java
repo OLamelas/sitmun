@@ -49,6 +49,10 @@ public class RequestExecutorService {
   }
 
   public <T> ResponseEntity<T> executeRequest(String baseUrl, Context context) {
+    return executeRequest(baseUrl, context, false);
+  }
+
+  public <T> ResponseEntity<T> executeRequest(String baseUrl, Context context, boolean fixedDestination) {
     lastContext = context;
     log.debug("Executing request with context: {}", context.describe());
 
@@ -61,8 +65,8 @@ public class RequestExecutorService {
     log.debug("Final request: {}", request.describe());
     lastRequestExecutor = request;
     ProxyCheckSubject subject = ProxyCheckSubject.get();
-    if (subject != null && "WFS".equals(subject.protocol())
-        && context instanceof WmsPayloadDto ogc && "POST".equalsIgnoreCase(ogc.getMethod())
+    if ((fixedDestination || subject != null && "WFS".equals(subject.protocol())
+        && context instanceof WmsPayloadDto ogc && "POST".equalsIgnoreCase(ogc.getMethod()))
         && request instanceof HttpRequestExecutor http) {
       // The backend authorizes a particular destination. A write cannot be
       // replayed after a redirect or an uncertain transport failure.

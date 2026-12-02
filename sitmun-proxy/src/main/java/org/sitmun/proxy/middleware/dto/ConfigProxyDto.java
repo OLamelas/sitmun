@@ -17,6 +17,8 @@ public class ConfigProxyDto {
 
   private long exp;
 
+  private String wfsSaveReservation;
+
   @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
   @JsonSubTypes({
     @JsonSubTypes.Type(value = WmsPayloadDto.class),

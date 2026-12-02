@@ -51,6 +51,9 @@ public class ProxyMiddlewareController {
       @RequestParam(required = false) Map<String, String> params,
       HttpServletRequest request,
       @RequestBody(required = false) String body) {
+    if ("WFS-SQL".equalsIgnoreCase(type) || "WFS-API".equalsIgnoreCase(type)) {
+      return ResponseEntity.status(405).allow(org.springframework.http.HttpMethod.GET).build();
+    }
     AuthorizationToken authorizationToken = AuthorizationBearerParser.parse(authorization, false);
     if (!authorizationToken.valid()) {
       return invalidAuthorizationHeader();

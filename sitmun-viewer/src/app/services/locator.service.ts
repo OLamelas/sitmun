@@ -1,6 +1,9 @@
 import { Injectable } from '@angular/core';
 
 import type { AppCfg } from '@api/model/app-cfg';
+import { getByPath } from '../utils/json-path';
+
+export { getByPath } from '../utils/json-path';
 
 /**
  * Represents a single locator task (ui-control = 'sitmun.locator').
@@ -90,15 +93,6 @@ export const DEFAULT_TASK_CONFIG = {
   enableServiceParams: false,
   municipalityCodeFilters: [] as MunicipalityCodeFilter[]
 } as const;
-
-/**
- * Resolves a dot-notation path within an object.
- * e.g. getByPath({a: {b: 1}}, 'a.b') === 1
- */
-export function getByPath(obj: any, path: string): any {
-  if (!path || obj == null) return obj;
-  return path.split('.').reduce((curr, key) => (curr == null ? undefined : curr[key]), obj);
-}
 
 /** Module-level cache of locator tasks for use in non-Angular control logic. */
 let _tasks: LocatorTask[] = [];

@@ -57,8 +57,6 @@ class CapabilitiesUrlBuilderTest {
   }
 
   @Test
-  @DisplayName("Rejects unsupported types")
-  void rejectsNonWmsType() {
   @DisplayName("Adds request and service=WFS for a bare WFS URL (#382)")
   void addsGetCapabilitiesForBareWfsUrl() {
     String result = CapabilitiesUrlBuilder.build("https://example.com/wfs", "WFS");

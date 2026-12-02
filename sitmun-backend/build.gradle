@@ -203,6 +203,15 @@ tasks.withType(Test).configureEach {
   systemProperty 'sitmun.test.changelog', System.getProperty('sitmun.test.changelog', '')
   systemProperty 'sitmun.dictionary.fail', System.getProperty('sitmun.dictionary.fail', 'false')
 
+  // H2 tests must not inherit a developer's external database configuration.
+  // Database-specific test tasks retain their environment for explicit configuration.
+  if (name in ['test', 'testH2']) {
+    environment.keySet().removeIf { key ->
+      def normalized = key.toUpperCase(Locale.ROOT)
+      normalized.startsWith('SPRING_DATASOURCE_') || normalized.startsWith('SPRING_LIQUIBASE_')
+    }
+  }
+
   reports.junitXml.includeSystemOutLog = false
   reports.junitXml.includeSystemErrLog = false
 

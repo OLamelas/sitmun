@@ -12,7 +12,6 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.*;
-import lombok.extern.java.Log;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -57,7 +56,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Log
 @DisplayName("Application Repository Data REST test")
 class ApplicationResourceTest {
 
@@ -216,12 +214,13 @@ class ApplicationResourceTest {
 
     Application application =
         Application.builder().name(nonPublicApplicationName).type("I").jspTemplate("").build();
-    SimpleDateFormat formatter = new SimpleDateFormat("EEEE, MMM d, yyyy HH:mm:ss a");
+    SimpleDateFormat formatter =
+        new SimpleDateFormat("EEEE, MMM d, yyyy HH:mm:ss a", Locale.ENGLISH);
     try {
       String dateInString = "Friday, Jun 7, 2013 12:10:56 PM";
       application.setCreatedDate(formatter.parse(dateInString));
     } catch (ParseException e) {
-      log.warning("Error parsing date:" + e.getMessage());
+      throw new AssertionError("Could not parse the application fixture date", e);
     }
     applications.add(application);
 

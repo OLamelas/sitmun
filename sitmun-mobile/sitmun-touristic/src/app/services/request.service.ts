@@ -2,12 +2,12 @@ import { Injectable } from '@angular/core';
 
 import { CapacitorHttp, HttpOptions } from '@capacitor/core';
 
+import * as xmldom from '@xmldom/xmldom';
 import * as jp from 'jsonpath';
 import { environment } from 'src/environments/environment';
 import uriTemplate from 'uri-templates';
 import { create } from 'xmlbuilder2';
 import { XMLBuilder } from 'xmlbuilder2/lib/interfaces';
-import * as xmldom from 'xmldom';
 import * as xpath from 'xpath';
 
 import { DatabaseService } from './database.service';

@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **Dependencies**: XML responses are parsed with `@xmldom/xmldom` 0.8.15 instead of the abandoned `xmldom` 0.6.0, which has open security advisories and no patched release.
 - **Language**: The unused `btnLabel.extraInfo`, `btnLabel.mailto`, and `nearme.title` labels are removed from every language file.
 
 ### Fixed

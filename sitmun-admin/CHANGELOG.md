@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependencies**: `fast-xml-parser` 5.12.1 (was 5.8.0), a security update.
+
 ### Fixed
 
 - **Layers**: Loading feature properties marks the first geometry field as the layer geometry when none is marked. A layer with several geometry fields and no mark shows the first one by order as checked, which is the one the map draws. It showed the last ([#138](https://github.com/sitmun/sitmun/issues/138)).

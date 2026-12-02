@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Data REST filters**: Lists filtered by a related item show only matching rows again. The Localizador, Imagen de mapa and Exportación documental task lists, the Plantilla, tree-node, locator and more-info task pickers, the task group's tasks, and the territory's users all listed every row ([#372](https://github.com/sitmun/sitmun/issues/372)). See `sitmun-backend/CHANGELOG.md`.
 - **Territories**: A blocked territory is hidden from the viewer and the proxy ([#376](https://github.com/sitmun/sitmun/issues/376)). Check which territories are blocked before upgrading; see `sitmun-backend/CHANGELOG.md`.
 - **Database**: On Oracle, deleting several layers at once in the admin no longer fails with a deadlock (`ORA-00060`) ([#358](https://github.com/sitmun/sitmun/issues/358)). PostgreSQL gets the same indexes. See `sitmun-backend/CHANGELOG.md`.
+- **Database**: Every foreign key now has an index on Oracle and PostgreSQL, not only those into layers ([#358](https://github.com/sitmun/sitmun/issues/358)). See `sitmun-backend/CHANGELOG.md`.
 
 #### Admin Application
 

@@ -481,9 +481,11 @@ databaseChangeLog:
       author: sitmun
       logicalFilePath: master.xml
       dbms: oracle
+      runOnChange: true
       comment: >
-        Index every foreign key that points at STM_GEOINFO. Without the index, Oracle locks the whole
-        child table to delete a cartography, and concurrent deletes deadlock with ORA-00060 (#358).
+        Index every foreign key. Without the index, Oracle locks the whole child table to delete a
+        parent row, and concurrent deletes deadlock with ORA-00060 (#358). runOnChange: the list
+        grew after the first version ran on developer databases; the loop skips existing indexes.
       changes:
         - sql:
             splitStatements: false
@@ -492,12 +494,44 @@ databaseChangeLog:
               DECLARE
                 TYPE names IS TABLE OF VARCHAR2(30);
                 tabs names := names('STM_AVAIL_GI', 'STM_FIL_GI', 'STM_GGI_GI', 'STM_LOG', 'STM_PAR_GI',
-                                    'STM_PAR_GS', 'STM_PAR_SGI', 'STM_STY_GI', 'STM_TASK', 'STM_TREE_NOD');
-                cols names := names('AGI_GIID', 'FGI_GIID', 'GGG_GIID', 'LOG_GIID', 'PGI_GIID',
-                                    'GS_GEOID', 'PSG_GIID', 'SGI_GIID', 'TAS_GIID', 'TNO_GIID');
-                idxs names := names('STM_AGI_IX_GIID', 'STM_FGI_IX_GIID', 'STM_GGG_IX_GIID', 'STM_LOG_IX_GIID',
-                                    'STM_PGI_IX_GIID', 'STM_GS_IX_GEOID', 'STM_PSG_IX_GIID', 'STM_SGI_IX_GIID',
-                                    'STM_TAS_IX_GIID', 'STM_TNO_IX_GIID');
+                                    'STM_PAR_GS', 'STM_PAR_SGI', 'STM_STY_GI', 'STM_TASK', 'STM_TREE_NOD',
+                                    'STM_APP', 'STM_APP', 'STM_APP_BCKG', 'STM_APP_ROL', 'STM_APP_TER',
+                                    'STM_APP_TREE', 'STM_AVAIL_TSK', 'STM_BACKGRD', 'STM_COMMENT',
+                                    'STM_COMMENT', 'STM_FIL_GI', 'STM_GEOINFO', 'STM_GEOINFO', 'STM_GEOINFO',
+                                    'STM_GRP_TER', 'STM_LITERAL_TRANSLATION', 'STM_LITERAL_TRANSLATION_VALUE',
+                                    'STM_PAR_APP', 'STM_PAR_SER', 'STM_POST', 'STM_POST', 'STM_ROL_GGI',
+                                    'STM_ROL_TSK', 'STM_SERVICE_USAGE', 'STM_TASK', 'STM_TASK', 'STM_TASK',
+                                    'STM_TASK', 'STM_TASK', 'STM_TASKREL', 'STM_TERRITORY', 'STM_TERRITORY',
+                                    'STM_TRANSLATION', 'STM_TREE', 'STM_TREE_NOD', 'STM_TREE_NOD',
+                                    'STM_TREE_NOD', 'STM_TREE_ROL', 'STM_TSK_TYP', 'STM_USR_CONF',
+                                    'STM_USR_CONF');
+                cols names := names('AGI_GIID', 'FGI_GIID', 'GGG_GIID', 'LOG_GIID', 'PGI_GIID', 'GS_GEOID',
+                                    'PSG_GIID', 'SGI_GIID', 'TAS_GIID', 'TNO_GIID', 'APP_CREATORID',
+                                    'APP_GGIID', 'ABC_BACKID', 'ARO_ROLEID', 'ATE_TERID', 'ATR_TREEID',
+                                    'ATS_TASKID', 'BAC_GGIID', 'COM_APPID', 'COM_USERID', 'FGI_TYPID',
+                                    'GEO_CONNID', 'GEO_SERID', 'GEO_SERSELID', 'GTE_TERID', 'LTR_LANID',
+                                    'LTV_LANID', 'PAP_APPID', 'PSE_SERID', 'POS_TERID', 'POS_USERID',
+                                    'RGG_ROLEID', 'RTS_TASKID', 'SUS_APPID', 'TAS_CONNID', 'TAS_GTASKID',
+                                    'TAS_SERID', 'TAS_TTASKID', 'TAS_TUIID', 'TAR_TASKRELID', 'TER_GTYPID',
+                                    'TER_TYPID', 'TRA_LANID', 'TRE_USERID', 'TNO_PARENTID', 'TNO_TASKID',
+                                    'TNO_TREEID', 'TRO_TREEID', 'TTY_PARENTID', 'UCO_ROLEID', 'UCO_TERID');
+                idxs names := names('STM_AGI_IX_GIID', 'STM_FGI_IX_GIID', 'STM_GGG_IX_GIID',
+                                    'STM_LOG_IX_GIID', 'STM_PGI_IX_GIID', 'STM_GS_IX_GEOID',
+                                    'STM_PSG_IX_GIID', 'STM_SGI_IX_GIID', 'STM_TAS_IX_GIID',
+                                    'STM_TNO_IX_GIID', 'STM_APP_IX_CREATORID', 'STM_APP_IX_GGIID',
+                                    'STM_ABC_IX_BACKID', 'STM_ARO_IX_ROLEID', 'STM_ATE_IX_TERID',
+                                    'STM_ATR_IX_TREEID', 'STM_ATS_IX_TASKID', 'STM_BAC_IX_GGIID',
+                                    'STM_COM_IX_APPID', 'STM_COM_IX_USERID', 'STM_FGI_IX_TYPID',
+                                    'STM_GEO_IX_CONNID', 'STM_GEO_IX_SERID', 'STM_GEO_IX_SERSELID',
+                                    'STM_GTE_IX_TERID', 'STM_LTR_IX_LANID', 'STM_LTV_IX_LANID',
+                                    'STM_PAP_IX_APPID', 'STM_PSE_IX_SERID', 'STM_POS_IX_TERID',
+                                    'STM_POS_IX_USERID', 'STM_RGG_IX_ROLEID', 'STM_RTS_IX_TASKID',
+                                    'STM_SUS_IX_APPID', 'STM_TAS_IX_CONNID', 'STM_TAS_IX_GTASKID',
+                                    'STM_TAS_IX_SERID', 'STM_TAS_IX_TTASKID', 'STM_TAS_IX_TUIID',
+                                    'STM_TAR_IX_TASKRELID', 'STM_TER_IX_GTYPID', 'STM_TER_IX_TYPID',
+                                    'STM_TRA_IX_LANID', 'STM_TRE_IX_USERID', 'STM_TNO_IX_PARENTID',
+                                    'STM_TNO_IX_TASKID', 'STM_TNO_IX_TREEID', 'STM_TRO_IX_TREEID',
+                                    'STM_TTY_IX_PARENTID', 'STM_UCO_IX_ROLEID', 'STM_UCO_IX_TERID');
                 present NUMBER;
               BEGIN
                 FOR i IN 1 .. tabs.COUNT LOOP
@@ -514,9 +548,11 @@ databaseChangeLog:
       author: sitmun
       logicalFilePath: master.xml
       dbms: postgresql
+      runOnChange: true
       comment: >
-        Index every foreign key that points at STM_GEOINFO, as on Oracle. Without the index, deleting
-        a cartography reads each child table in full to check that no row still points at it.
+        Index every foreign key, as on Oracle. Without the index, deleting a parent row reads the
+        whole child table to check that no row still points at it. runOnChange: the list grew after
+        the first version ran on developer databases; the loop skips existing indexes.
       changes:
         - sql:
             splitStatements: false
@@ -525,12 +561,45 @@ databaseChangeLog:
               DO $$
               DECLARE
                 tabs text[] := ARRAY['stm_avail_gi', 'stm_fil_gi', 'stm_ggi_gi', 'stm_log', 'stm_par_gi',
-                                     'stm_par_gs', 'stm_par_sgi', 'stm_sty_gi', 'stm_task', 'stm_tree_nod'];
-                cols text[] := ARRAY['agi_giid', 'fgi_giid', 'ggg_giid', 'log_giid', 'pgi_giid',
-                                     'gs_geoid', 'psg_giid', 'sgi_giid', 'tas_giid', 'tno_giid'];
-                idxs text[] := ARRAY['stm_agi_ix_giid', 'stm_fgi_ix_giid', 'stm_ggg_ix_giid', 'stm_log_ix_giid',
-                                     'stm_pgi_ix_giid', 'stm_gs_ix_geoid', 'stm_psg_ix_giid', 'stm_sgi_ix_giid',
-                                     'stm_tas_ix_giid', 'stm_tno_ix_giid'];
+                                     'stm_par_gs', 'stm_par_sgi', 'stm_sty_gi', 'stm_task', 'stm_tree_nod',
+                                     'stm_app', 'stm_app', 'stm_app_bckg', 'stm_app_rol', 'stm_app_ter',
+                                     'stm_app_tree', 'stm_avail_tsk', 'stm_backgrd', 'stm_comment',
+                                     'stm_comment', 'stm_fil_gi', 'stm_geoinfo', 'stm_geoinfo', 'stm_geoinfo',
+                                     'stm_grp_ter', 'stm_literal_translation',
+                                     'stm_literal_translation_value', 'stm_par_app', 'stm_par_ser',
+                                     'stm_post', 'stm_post', 'stm_rol_ggi', 'stm_rol_tsk',
+                                     'stm_service_usage', 'stm_task', 'stm_task', 'stm_task', 'stm_task',
+                                     'stm_task', 'stm_taskrel', 'stm_territory', 'stm_territory',
+                                     'stm_translation', 'stm_tree', 'stm_tree_nod', 'stm_tree_nod',
+                                     'stm_tree_nod', 'stm_tree_rol', 'stm_tsk_typ', 'stm_usr_conf',
+                                     'stm_usr_conf'];
+                cols text[] := ARRAY['agi_giid', 'fgi_giid', 'ggg_giid', 'log_giid', 'pgi_giid', 'gs_geoid',
+                                     'psg_giid', 'sgi_giid', 'tas_giid', 'tno_giid', 'app_creatorid',
+                                     'app_ggiid', 'abc_backid', 'aro_roleid', 'ate_terid', 'atr_treeid',
+                                     'ats_taskid', 'bac_ggiid', 'com_appid', 'com_userid', 'fgi_typid',
+                                     'geo_connid', 'geo_serid', 'geo_serselid', 'gte_terid', 'ltr_lanid',
+                                     'ltv_lanid', 'pap_appid', 'pse_serid', 'pos_terid', 'pos_userid',
+                                     'rgg_roleid', 'rts_taskid', 'sus_appid', 'tas_connid', 'tas_gtaskid',
+                                     'tas_serid', 'tas_ttaskid', 'tas_tuiid', 'tar_taskrelid', 'ter_gtypid',
+                                     'ter_typid', 'tra_lanid', 'tre_userid', 'tno_parentid', 'tno_taskid',
+                                     'tno_treeid', 'tro_treeid', 'tty_parentid', 'uco_roleid', 'uco_terid'];
+                idxs text[] := ARRAY['stm_agi_ix_giid', 'stm_fgi_ix_giid', 'stm_ggg_ix_giid',
+                                     'stm_log_ix_giid', 'stm_pgi_ix_giid', 'stm_gs_ix_geoid',
+                                     'stm_psg_ix_giid', 'stm_sgi_ix_giid', 'stm_tas_ix_giid',
+                                     'stm_tno_ix_giid', 'stm_app_ix_creatorid', 'stm_app_ix_ggiid',
+                                     'stm_abc_ix_backid', 'stm_aro_ix_roleid', 'stm_ate_ix_terid',
+                                     'stm_atr_ix_treeid', 'stm_ats_ix_taskid', 'stm_bac_ix_ggiid',
+                                     'stm_com_ix_appid', 'stm_com_ix_userid', 'stm_fgi_ix_typid',
+                                     'stm_geo_ix_connid', 'stm_geo_ix_serid', 'stm_geo_ix_serselid',
+                                     'stm_gte_ix_terid', 'stm_ltr_ix_lanid', 'stm_ltv_ix_lanid',
+                                     'stm_pap_ix_appid', 'stm_pse_ix_serid', 'stm_pos_ix_terid',
+                                     'stm_pos_ix_userid', 'stm_rgg_ix_roleid', 'stm_rts_ix_taskid',
+                                     'stm_sus_ix_appid', 'stm_tas_ix_connid', 'stm_tas_ix_gtaskid',
+                                     'stm_tas_ix_serid', 'stm_tas_ix_ttaskid', 'stm_tas_ix_tuiid',
+                                     'stm_tar_ix_taskrelid', 'stm_ter_ix_gtypid', 'stm_ter_ix_typid',
+                                     'stm_tra_ix_lanid', 'stm_tre_ix_userid', 'stm_tno_ix_parentid',
+                                     'stm_tno_ix_taskid', 'stm_tno_ix_treeid', 'stm_tro_ix_treeid',
+                                     'stm_tty_ix_parentid', 'stm_uco_ix_roleid', 'stm_uco_ix_terid'];
               BEGIN
                 FOR i IN 1 .. array_length(tabs, 1) LOOP
                   -- Any index that leads with the column serves the foreign key check.

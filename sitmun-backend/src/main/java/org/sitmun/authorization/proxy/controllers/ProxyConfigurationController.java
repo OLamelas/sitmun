@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
+import org.sitmun.authorization.editing.WfsSaveReceipts;
 import org.sitmun.authorization.proxy.dto.ConfigProxyDto;
 import org.sitmun.authorization.proxy.dto.ConfigProxyRequestDto;
 import org.sitmun.authorization.proxy.exception.BadRequestException;
@@ -48,14 +49,17 @@ public class ProxyConfigurationController {
   private final ProxyConfigurationService proxyConfigurationService;
   private final ProxyDelegatedTokenAuthenticator delegatedTokenAuthenticator;
   private final MbtilesResourceAccessValidator mbtilesResourceAccessValidator;
+  private final WfsSaveReceipts saves;
 
   public ProxyConfigurationController(
       ProxyConfigurationService proxyConfigurationService,
       ProxyDelegatedTokenAuthenticator delegatedTokenAuthenticator,
-      MbtilesResourceAccessValidator mbtilesResourceAccessValidator) {
+      MbtilesResourceAccessValidator mbtilesResourceAccessValidator,
+      WfsSaveReceipts saves) {
     this.proxyConfigurationService = proxyConfigurationService;
     this.delegatedTokenAuthenticator = delegatedTokenAuthenticator;
     this.mbtilesResourceAccessValidator = mbtilesResourceAccessValidator;
+    this.saves = saves;
   }
 
   @PostMapping(produces = APPLICATION_JSON_VALUE)
@@ -97,6 +101,9 @@ public class ProxyConfigurationController {
     if (authorization.allowed()) {
       log.info("User {} is authorized to access the requested configuration", username);
       try {
+        boolean reserveWfsSave = authorization.wfsDestination().isPresent()
+            && "POST".equalsIgnoreCase(configProxyRequestDto.getMethod())
+            && configProxyRequestDto.getRequestBody() != null;
         RequestCoordinates coordinates =
             proxyConfigurationService.getRequestCoordinates(configProxyRequestDto, username);
         ConfigProxyDto configProxyDto =
@@ -107,6 +114,11 @@ public class ProxyConfigurationController {
                 authorization.wfsDestination().orElse(null));
         proxyConfigurationService.applyDecorators(
             configProxyDto, configProxyRequestDto, coordinates);
+        if (reserveWfsSave) {
+          configProxyDto.setWfsSaveReservation(saves.reserve(username, configProxyRequestDto.getAppId(),
+              configProxyRequestDto.getTerId(), configProxyRequestDto.getCartographyId(),
+              configProxyRequestDto.getRequestBody()));
+        }
         log.info("User {} is informed of the configuration", username);
         return ResponseEntity.ok().body(configProxyDto);
       } catch (BadRequestException e) {

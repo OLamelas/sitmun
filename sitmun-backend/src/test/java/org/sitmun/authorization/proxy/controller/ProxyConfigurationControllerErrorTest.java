@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.sitmun.authentication.service.CookieService;
 import org.sitmun.authorization.access.UserApplicationAccessPolicy;
+import org.sitmun.authorization.editing.WfsSaveReceipts;
 import org.sitmun.authorization.proxy.controllers.ProxyConfigurationController;
 import org.sitmun.authorization.proxy.exception.BadRequestException;
 import org.sitmun.authorization.proxy.mbtiles.MbtilesResourceAccessValidator;
@@ -58,6 +59,8 @@ class ProxyConfigurationControllerErrorTest {
   @MockitoBean private ProxyDelegatedTokenAuthenticator delegatedTokenAuthenticator;
 
   @MockitoBean private MbtilesResourceAccessValidator mbtilesResourceAccessValidator;
+
+  @MockitoBean private WfsSaveReceipts saves;
 
   @MockitoBean private TranslationRepository translationRepository;
 

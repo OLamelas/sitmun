@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.sitmun.authentication.service.CookieService;
 import org.sitmun.authorization.access.UserApplicationAccessPolicy;
+import org.sitmun.authorization.editing.WfsSaveReceipts;
 import org.sitmun.authorization.proxy.controllers.ProxyConfigurationController;
 import org.sitmun.authorization.proxy.service.ProxyConfigurationService;
 import org.sitmun.authorization.proxy.service.ProxyDelegatedTokenAuthenticator;
@@ -59,6 +60,7 @@ class MbtilesProxyConfigurationControllerTest {
   @MockitoBean private ProxyConfigurationService proxyConfigurationService;
   @MockitoBean private ProxyDelegatedTokenAuthenticator delegatedTokenAuthenticator;
   @MockitoBean private MbtilesResourceAccessValidator mbtilesResourceAccessValidator;
+  @MockitoBean private WfsSaveReceipts saves;
   @MockitoBean private TranslationRepository translationRepository;
   @MockitoBean private DatabaseDefaultLanguageResolver databaseDefaultLanguageResolver;
   @MockitoBean private RequestLocaleResolutionService requestLocaleResolutionService;

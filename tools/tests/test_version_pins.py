@@ -417,13 +417,12 @@ CATALOG_SPECIFIERS = {
     "sitmun-mobile/sitmun-touristic/package.json": (
         "@capacitor/ios",
         "@types/xml2js",
-        "@types/xmldom",
+        "@xmldom/xmldom",
         "capacitor-native-settings",
         "jsonpath",
         "stream",
         "timers",
         "xml2js",
-        "xmldom",
         "xpath",
     ),
 }

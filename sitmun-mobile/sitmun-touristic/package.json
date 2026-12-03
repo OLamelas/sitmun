@@ -42,7 +42,7 @@
     "@types/jsonpath": "catalog:",
     "@types/uri-templates": "catalog:",
     "@types/xml2js": "catalog:",
-    "@types/xmldom": "catalog:",
+    "@xmldom/xmldom": "catalog:",
     "bootstrap": "catalog:",
     "capacitor-native-settings": "catalog:",
     "ionicons": "catalog:",
@@ -54,7 +54,6 @@
     "uri-templates": "catalog:",
     "xml2js": "catalog:",
     "xmlbuilder2": "catalog:",
-    "xmldom": "catalog:",
     "xpath": "catalog:",
     "zone.js": "catalog:",
     "jeep-sqlite": "catalog:"

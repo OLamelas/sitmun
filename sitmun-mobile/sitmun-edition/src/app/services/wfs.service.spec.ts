@@ -217,4 +217,58 @@ describe('WfsService', () => {
       expect(xml).not.toContain('<wfs:Value>undefined</wfs:Value>');
     });
   });
+  describe('update payload (#188)', () => {
+    function existingPoint(attributes: Record<string, unknown>) {
+      return {
+        getAttributes: () => attributes,
+        getGeometry: () => ({ type: 'Point', coordinates: [434123.123456789, 4412345.987654321] }),
+        getId: () => 'punts_prova.7'
+      };
+    }
+
+    async function transaction(edition: any) {
+      jest.spyOn(service, 'getDescribeFeatureType').mockResolvedValue({
+        namespace: 'http://example.com/ns',
+        geometryColumnName: 'geom'
+      });
+      return service.createWFSTrasaction(edition, 'proves_edicio:punts_prova', 'https://x/wfs', 'EPSG:25831');
+    }
+
+    const point = () => existingPoint({
+      nom: 'Talaiot nou',
+      tipus: 'TALAIOT',
+      foto: 'data:image/jpeg;base64,AAAA',
+      num_visitants: 3
+    });
+
+    it('sends only the changed attribute and no geometry when the point did not move', async () => {
+      const xml = await transaction({
+        inserts: [],
+        deletes: [],
+        updates: [point()],
+        changes: { 'punts_prova.7': { fields: ['nom'], geometry: false } }
+      });
+
+      expect(xml).toMatch(/<wfs:Name>nom<\/wfs:Name>\s*<wfs:Value>Talaiot nou<\/wfs:Value>/);
+      expect(xml).not.toContain('tipus');
+      expect(xml).not.toContain('foto');
+      expect(xml).not.toContain('num_visitants');
+      expect(xml).not.toContain('<wfs:Name>geom</wfs:Name>');
+      expect(xml).not.toContain('gml:Point');
+      expect(xml).toContain('<ogc:FeatureId fid="punts_prova.7"/>');
+    });
+
+    it('sends the geometry unchanged when the user moved the point', async () => {
+      const xml = await transaction({
+        inserts: [],
+        deletes: [],
+        updates: [point()],
+        changes: { 'punts_prova.7': { fields: [], geometry: true } }
+      });
+
+      expect(xml).not.toContain('<wfs:Name>nom</wfs:Name>');
+      expect(xml).toContain('<wfs:Name>geom</wfs:Name>');
+      expect(xml).toContain('<gml:coordinates>434123.123456789,4412345.987654321</gml:coordinates>');
+    });
+  });
 });

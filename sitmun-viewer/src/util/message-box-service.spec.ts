@@ -10,12 +10,16 @@ describe('MessageBoxService confirmation', () => {
     return { closed, ref, dialog, service: new MessageBoxService(dialog as unknown as MatDialog) };
   }
 
-  it('preserves the existing default labels and returns the actual dialog result', () => {
+  it('uses translated default labels and returns the actual dialog result', () => {
     const { closed, dialog, service } = setup();
     const result = jest.fn();
     service.confirm('Title', 'Message').subscribe(result);
     expect(dialog.open.mock.calls[0][1]).toMatchObject({
-      restoreFocus: true, data: { cancelLabel: 'Cancelar', confirmLabel: 'Continuar', destructive: false }
+      restoreFocus: true, data: {
+        cancelLabel: 'common.button.cancel',
+        confirmLabel: 'menu.continue',
+        destructive: false
+      }
     });
     closed.next(false);
     expect(result).toHaveBeenCalledWith(false);

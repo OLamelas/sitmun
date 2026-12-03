@@ -22,6 +22,7 @@ import { ErrorTrackingService } from 'src/app/services/error-tracking.service';
 import { LanguageService } from 'src/app/services/language.service';
 
 import { NavigationBarComponent } from './navigation-bar.component';
+import { MessageBoxService } from '../../../util/message-box-service';
 
 describe('NavigationBarComponent', () => {
   let component: NavigationBarComponent;
@@ -111,7 +112,8 @@ describe('NavigationBarComponent', () => {
           useValue: {
             open: jest.fn()
           }
-        }
+        },
+        { provide: MessageBoxService, useValue: { confirm: jest.fn() } }
       ]
     }).compileComponents();
 
@@ -185,5 +187,68 @@ describe('NavigationBarComponent', () => {
       { shortname: 'ca', name: 'Català', order: 0, enabled: true }
     ]);
     expect(component.languages.map((l) => l.shortname)).toEqual(['ca']);
+  });
+
+  describe('changeLanguage (#180)', () => {
+    let messageBox: jest.Mocked<MessageBoxService>;
+    let languageService: jest.Mocked<LanguageService>;
+
+    const onRoute = (url: string) =>
+      Object.defineProperty(router, 'url', {
+        get: jest.fn().mockReturnValue(url),
+        configurable: true
+      });
+    const answer = (confirmed: boolean | undefined) =>
+      messageBox.confirm.mockReturnValue(of(confirmed as boolean));
+
+    beforeEach(() => {
+      messageBox = TestBed.inject(MessageBoxService) as jest.Mocked<MessageBoxService>;
+      languageService = TestBed.inject(LanguageService) as jest.Mocked<LanguageService>;
+      component.currentLang = 'en';
+      messageBox.confirm.mockClear();
+      languageService.setLanguage.mockClear();
+    });
+
+    it('on a map, confirm reloads with the new language', () => {
+      onRoute('/user/map/1/2');
+      answer(true);
+      component.changeLanguage('ca');
+      expect(messageBox.confirm).toHaveBeenCalledWith(
+        'map.languageChange.title',
+        'map.languageChange.message'
+      );
+      expect(languageService.setLanguage).toHaveBeenCalledWith('ca');
+      expect(component.currentLang).toBe('ca');
+    });
+
+    it.each([false, undefined])('on a map, cancel (%s) keeps language and map', (result) => {
+      onRoute('/public/map/1/2');
+      answer(result);
+      component.changeLanguage('ca');
+      expect(messageBox.confirm).toHaveBeenCalled();
+      expect(languageService.setLanguage).not.toHaveBeenCalled();
+      expect(component.currentLang).toBe('en');
+    });
+
+    it('off the map, changes language without asking', () => {
+      onRoute('/user/dashboard');
+      component.changeLanguage('ca');
+      expect(messageBox.confirm).not.toHaveBeenCalled();
+      expect(languageService.setLanguage).toHaveBeenCalledWith('ca');
+    });
+
+    it('on a map, resolving the language at load does not ask', () => {
+      onRoute('/user/map/1/2');
+      languagesToUse$.next([{ shortname: 'ca', name: 'Català', order: 0, enabled: true }]);
+      expect(messageBox.confirm).not.toHaveBeenCalled();
+      expect(languageService.setLanguage).toHaveBeenCalledWith('ca');
+    });
+
+    it('picking the current language does nothing', () => {
+      onRoute('/user/map/1/2');
+      component.changeLanguage('en');
+      expect(messageBox.confirm).not.toHaveBeenCalled();
+      expect(languageService.setLanguage).not.toHaveBeenCalled();
+    });
   });
 });

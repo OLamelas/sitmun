@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build and push front, backend, proxy, and mbtiles for linux/amd64 and linux/arm64, then
 # copy each Dockerfile's org.opencontainers.image.* labels onto the image index.
+# BuildKit attaches an SBOM and a provenance attestation to each platform (#287).
 # The caller logs in to ghcr.io. A dirty tree is refused.
 set -euo pipefail
 
@@ -39,6 +40,7 @@ export COMPOSE_PARALLEL_LIMIT=1
 docker compose --env-file "$envfile" \
   -f compose.yaml -f .github/docker/compose.publish.yaml \
   --profile mbtiles build --builder "$builder" --push \
+  --sbom=true --provenance=mode=max \
   front backend proxy mbtiles
 
 for name in front backend proxy mbtiles; do
@@ -63,4 +65,11 @@ for name in front backend proxy mbtiles; do
     echo "missing index description: $name" >&2
     exit 1
   }
+  for attestation in SBOM Provenance; do
+    docker buildx imagetools inspect "$image" --format "{{json .${attestation}}}" \
+      | jq -e 'has("linux/amd64") and has("linux/arm64")' >/dev/null || {
+      echo "missing ${attestation}: $name" >&2
+      exit 1
+    }
+  done
 done

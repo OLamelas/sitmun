@@ -1234,15 +1234,14 @@ export class LayersFormComponent extends BaseFormComponent<CartographyProjection
       return true;
     }
     const geometry = this.parameterRows(row).filter((item) => this.geometryKind(item));
-    if (geometry.some((item) => item.options?.layerGeometry === true)) {
-      return false;
-    }
-    const last = [...geometry].sort((left, right) => {
-      const leftOrder = left.order == null || left.order === '' ? Number.MAX_SAFE_INTEGER : Number(left.order);
-      const rightOrder = right.order == null || right.order === '' ? Number.MAX_SAFE_INTEGER : Number(right.order);
-      return leftOrder - rightOrder;
-    }).at(-1);
-    return last?.name === row.name;
+    return !geometry.some((item) => item.options?.layerGeometry === true)
+      && this.firstByOrder(geometry)?.name === row.name;
+  }
+
+  /** The backend profile publishes the same row when no geometry is marked. */
+  private firstByOrder<T extends {order?: unknown}>(rows: T[]): T | undefined {
+    const position = (row: T) => row.order == null || row.order === '' ? Number.MAX_SAFE_INTEGER : Number(row.order);
+    return [...rows].sort((left, right) => position(left) - position(right))[0];
   }
 
   private geometryKind(row: CartographyParameter | null | undefined): string | null {
@@ -1351,6 +1350,15 @@ export class LayersFormComponent extends BaseFormComponent<CartographyProjection
         continue;
       }
       drafts.push(this.parameterDraft(name, existing.size + drafts.length, null));
+    }
+    const geometry = [...current, ...drafts].filter(
+      (row) => this.geometryKind(row as CartographyParameter)
+    ) as {order?: unknown; options?: Record<string, unknown> | null}[];
+    if (!geometry.some((row) => row.options?.['layerGeometry'] === true)) {
+      const first = this.firstByOrder(geometry);
+      if (first) {
+        first.options = {...(first.options ?? {}), layerGeometry: true};
+      }
     }
     if (drafts.length > 0) {
       this.parametersGrid?.dataGrid?.addItems(drafts);

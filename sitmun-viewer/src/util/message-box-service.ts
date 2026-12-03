@@ -32,8 +32,8 @@ export class MessageBoxService {
           title: title,
           message: message,
           type: MessageBoxType.CONFIRM,
-          cancelLabel: options.cancelLabel ?? 'Cancelar',
-          confirmLabel: options.confirmLabel ?? 'Continuar',
+          cancelLabel: options.cancelLabel ?? 'common.button.cancel',
+          confirmLabel: options.confirmLabel ?? 'menu.continue',
           destructive: options.destructive ?? false
         }
       });
@@ -80,8 +80,8 @@ export class MessageBoxDialogComponent {
     this.title = this.data.title;
     this.message = this.data.message;
     this.type = this.data.type;
-    this.cancelLabel = this.data.cancelLabel ?? 'Cancelar';
-    this.confirmLabel = this.data.confirmLabel ?? 'Continuar';
+    this.cancelLabel = this.data.cancelLabel ?? 'common.button.cancel';
+    this.confirmLabel = this.data.confirmLabel ?? 'menu.continue';
     this.destructive = this.data.destructive ?? false;
   }
 }

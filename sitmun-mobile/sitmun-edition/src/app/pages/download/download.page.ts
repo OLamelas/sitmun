@@ -13,12 +13,14 @@ import { LoadingController, ToastController } from "@ionic/angular";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 
 import { CommunityDevice } from "@capacitor-community/device";
+import { firstValueFrom } from "rxjs";
 import { applicationListLabel } from "src/app/application-list-label";
 import { ProfileModalComponent } from "src/app/components/profile-modal/profile-modal.component";
 import { AuthorizationService } from "src/app/services/authorization.service";
 import { DatabaseService } from "src/app/services/database.service";
 import { InstancesService } from "src/app/services/instances.service";
 import { LanguageService } from "src/app/services/language.service";
+import { SessionExpiredError } from "src/app/services/login.service";
 import { MapService } from "src/app/services/map.service";
 import { NetworkService } from "src/app/services/network.service";
 import { ProxyService } from "src/app/services/proxy.service";
@@ -119,10 +121,22 @@ export class DownloadPage implements OnInit {
 
   private async initPage() {
     this.instancesService.setAppTerritory(this.app.id, this.ter.id);
-    this.profile = await this.authorizationService.getProfile(
-      this.app.id,
-      this.ter.id,
-    );
+    try {
+      this.profile = await this.authorizationService.getProfile(
+        this.app.id,
+        this.ter.id,
+      );
+    } catch (error) {
+      if (error instanceof SessionExpiredError) {
+        const text = await firstValueFrom(
+          this.languageService.translateTag("map.sessionExpired"),
+        );
+        await this.createToast(text, "danger", "top");
+        this.router.navigate(["home"]);
+        return;
+      }
+      throw error;
+    }
     this.layersTreeData = this.treeviewService.createLayersTreeData(
       this.profile,
     );

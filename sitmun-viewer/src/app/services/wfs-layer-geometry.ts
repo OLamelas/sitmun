@@ -54,20 +54,22 @@ export function wfsLayerGeometryOptions(layer: WfsLayerGeometrySource): {
 
 type ChosenGeometryFeature = {
   get: (name: string) => unknown;
+  getKeys?: () => string[];
   setGeometryName: (name: string) => void;
 };
 
+/** Without a chosen name, the first geometry property is drawn, as the admin and profile default (#138). */
 export function applyChosenGeometryName(
   features: readonly ChosenGeometryFeature[],
   geometryName: string | null | undefined
 ): void {
   const name = geometryName?.trim();
-  if (!name) {
-    return;
-  }
   for (const feature of features) {
-    if (isOpenLayersGeometry(feature.get(name))) {
-      feature.setGeometryName(name);
+    const drawn = name
+      ? name
+      : feature.getKeys?.().find((key) => isOpenLayersGeometry(feature.get(key)));
+    if (drawn && isOpenLayersGeometry(feature.get(drawn))) {
+      feature.setGeometryName(drawn);
     }
   }
 }
@@ -82,8 +84,7 @@ export function attachChosenGeometry(
   geometryName: string | null | undefined,
   eventName: string | null | undefined = FEATURES_ADD
 ): void {
-  const name = geometryName?.trim();
-  if (!name || !layer || typeof map?.on !== 'function') {
+  if (!layer || typeof map?.on !== 'function') {
     return;
   }
   map.on(eventName || FEATURES_ADD, (event) => {
@@ -91,7 +92,7 @@ export function attachChosenGeometry(
     if (!record || record.layer !== layer) {
       return;
     }
-    applyChosenGeometryName(openLayersFeatures(record.features), name);
+    applyChosenGeometryName(openLayersFeatures(record.features), geometryName);
   });
 }
 

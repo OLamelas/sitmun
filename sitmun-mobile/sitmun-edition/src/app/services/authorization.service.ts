@@ -94,6 +94,9 @@ export class AuthorizationService {
   }
 
   private request(options: any, callback: (...args: any[]) => any) {
+    if (!this.loginService.hasValidAccessToken()) {
+      return Promise.reject(new SessionExpiredError());
+    }
     return new Promise<any>((resolve, reject) => {
       CapacitorHttp.request(options).then(resp => {
         if (resp.status === 401) {

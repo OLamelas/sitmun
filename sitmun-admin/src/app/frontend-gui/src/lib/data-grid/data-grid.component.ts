@@ -754,9 +754,6 @@ export class DataGridComponent implements OnInit, OnDestroy, OnChanges {
           this.addItems(items);
         });
     }
-    if (this.rowModelMode !== 'infinite') {
-      this.loadData();
-    }
   }
 
   get isInfiniteMode(): boolean {

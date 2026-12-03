@@ -9,6 +9,12 @@ import { InstancesService } from './instances.service';
 import { LoginService } from './login.service';
 import { authHeadersForUrl } from './trusted-origin.util';
 
+/** What the user changed on an existing feature since the last upload. */
+export interface FeatureChange {
+  fields: string[];
+  geometry: boolean;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -106,7 +112,7 @@ export class WfsService {
     const doc = create({ version: '1.0', encoding: 'UTF-8' })
     .ele('wfs:Transaction', docProperties);
     this.createWFSInsert(doc, layerSplit, featuresEdition['inserts'], mapProj, describeFeatureType['geometryColumnName']);
-    this.createWFSUpdate(doc, layerSplit, featuresEdition['updates'], mapProj, describeFeatureType['geometryColumnName']);
+    this.createWFSUpdate(doc, layerSplit, featuresEdition['updates'], mapProj, describeFeatureType['geometryColumnName'], featuresEdition['changes']);
     this.createWFSDelete(doc, layerSplit, featuresEdition['deletes']);
     return doc.end({prettyPrint: true, headless: true});
   }
@@ -134,13 +140,24 @@ export class WfsService {
     });
   }
 
-  createWFSUpdate(doc: XMLBuilder, layerSplit: string[], updates: any[], proj: string, geomColumnName: string) {
+  /**
+   * Without a change record (edits saved before 1.3.1 and still pending on the device)
+   * every attribute and the geometry are written, as before.
+   */
+  createWFSUpdate(
+    doc: XMLBuilder,
+    layerSplit: string[],
+    updates: any[],
+    proj: string,
+    geomColumnName: string,
+    changes?: Record<string, FeatureChange>
+  ) {
     updates.forEach((feature) => {
+      const change = changes?.[feature.getId()];
       const update = doc.ele('wfs:Update', { typeName: `${layerSplit[0]}:${layerSplit[1]}` });
 
-      // Propiedades normales
       for (const [key, value] of Object.entries(feature.getAttributes())) {
-        if (key !== 'vendor.mapea.click') {
+        if (key !== 'vendor.mapea.click' && (!change || change.fields.includes(key))) {
           const prop = update.ele('wfs:Property');
           prop.ele('wfs:Name').txt(key);
           // WFS 1.1.0: a Property with no Value sets the column to NULL
@@ -150,8 +167,7 @@ export class WfsService {
         }
       }
 
-      // Geometría (si existe)
-      if (feature.getGeometry().type === 'Point') {
+      if ((!change || change.geometry) && feature.getGeometry().type === 'Point') {
         const geomProp = update.ele('wfs:Property');
         geomProp.ele('wfs:Name').txt(geomColumnName);
         const value = geomProp.ele('wfs:Value');
@@ -162,7 +178,6 @@ export class WfsService {
           .txt(`${coordinates[0]},${coordinates[1]}`);
       }
 
-      // Filtro de ID
       update
         .ele('ogc:Filter')
         .ele('ogc:FeatureId', { fid: feature.getId() });

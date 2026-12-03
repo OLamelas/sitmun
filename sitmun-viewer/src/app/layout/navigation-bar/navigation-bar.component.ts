@@ -39,6 +39,8 @@ import {
 } from 'src/app/services/language.service';
 import { resolveUiLanguage } from 'src/app/services/ui-language.resolver';
 
+import { MessageBoxService } from '../../../util/message-box-service';
+
 @Component({
   standalone: false,
   selector: 'app-navigation-bar',
@@ -108,7 +110,8 @@ export class NavigationBarComponent implements OnInit, DoCheck, OnDestroy {
     private authenticationService: AuthenticationService<CustomDetails>,
     private location: Location,
     private languageService: LanguageService,
-    private dialog: MatDialog
+    private dialog: MatDialog,
+    private messageBox: MessageBoxService
   ) {}
 
   ngOnInit() {
@@ -300,7 +303,25 @@ export class NavigationBarComponent implements OnInit, DoCheck, OnDestroy {
     }
   }
 
+  /** On a map, a language change reloads the map and drops session content (#180), so ask first. */
   changeLanguage(language: string) {
+    if (language === this.currentLang) {
+      return;
+    }
+    if (!this.isOnMap()) {
+      this.applyLanguage(language);
+      return;
+    }
+    this.messageBox
+      .confirm('map.languageChange.title', 'map.languageChange.message')
+      .subscribe((confirmed) => {
+        if (confirmed) {
+          this.applyLanguage(language);
+        }
+      });
+  }
+
+  private applyLanguage(language: string) {
     this.currentLang = language;
     this.languageService.setLanguage(language).subscribe();
   }
@@ -323,7 +344,7 @@ export class NavigationBarComponent implements OnInit, DoCheck, OnDestroy {
       staticFallback: languages[0]?.shortname || 'en'
     });
     if (chosen !== this.currentLang) {
-      this.changeLanguage(chosen);
+      this.applyLanguage(chosen);
     } else {
       this.currentLang = chosen;
     }

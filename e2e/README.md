@@ -58,6 +58,7 @@ Specs under `e2e/viewer/`. Every project depends on `viewer-setup`.
 | `viewer-public` | `language-chrome.spec.ts` | Login language chrome and endonyms | |
 | `viewer-public` | `public-access.spec.ts` | Public dashboard; private profile and its WMS answer 403; contact email rules | |
 | `viewer-embedded` | `embedded-map.spec.ts` | `embedded-map/{app}/{territory}/{lang}` opens without login, shows and requests the address language, and loads in a cross-origin `iframe`; a non-public application shows **You cannot open this map.** and stays on the address | [#416](https://github.com/sitmun/sitmun/issues/416) |
+| `viewer-language` | `language-reload-warning.spec.ts` | On a map, a language change asks first; cancel keeps language and map, confirm reloads in the new language | [#180](https://github.com/sitmun/sitmun/issues/180) |
 | `viewer-password` | `password-access.spec.ts` | Password login, private profile, proxy token, secured WMS; session refresh; expired positions | [sitmun-backend-core#264](https://github.com/sitmun/sitmun-backend-core/issues/264), [sitmun-backend-core#184](https://github.com/sitmun/sitmun-backend-core/issues/184) |
 | `viewer-password` | `profile-positions.spec.ts` | `/user/profile` positions table matches the admin wording | [sitmun-viewer-app#177](https://github.com/sitmun/sitmun-viewer-app/issues/177) |
 | `viewer-password` | `restricted-share-link.spec.ts` | A restricted share link returns to the same map after login, or shows no access | |

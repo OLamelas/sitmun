@@ -117,6 +117,12 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     {
+      name: 'viewer-language',
+      testMatch: /language-reload-warning\.spec\.ts/,
+      dependencies: ['viewer-setup'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
       name: 'viewer-scale',
       testMatch: /scale-controls\.spec\.ts/,
       dependencies: ['viewer-setup'],

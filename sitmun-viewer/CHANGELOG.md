@@ -8,6 +8,11 @@ All notable changes to this project will be documented in this file. The format 
 
 - **MIA**: The More Info Advanced render request sends `clickCoordinates`, the map coordinates of the identify click ([#359](https://github.com/sitmun/sitmun/issues/359)).
 
+### Changed
+
+- **Map**: Changing the language on a map asks first, since the map reloads to its initial state; Cancel keeps the language and the map ([#180](https://github.com/sitmun/sitmun/issues/180)).
+- **UI**: The confirm and alert dialogs show their buttons in the current language instead of Spanish.
+
 ### Fixed
 
 - **WFS layers**: A WFS layer without a chosen geometry draws the first geometry property of each feature ([#138](https://github.com/sitmun/sitmun/issues/138)).

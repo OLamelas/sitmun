@@ -1,15 +1,15 @@
-<h2 mat-dialog-title>{{title}}</h2>
+<h2 mat-dialog-title>{{ title | translate }}</h2>
 <mat-dialog-content>
-  <div [innerHTML]="message"></div>
+  <div [innerHTML]="message | translate"></div>
 </mat-dialog-content>
 <mat-dialog-actions>
   @if (type === types.CONFIRM) {
   <button mat-button [mat-dialog-close]="false">
     <mat-icon>undo</mat-icon>
-    Cancelar
+    {{ 'common.button.cancel' | translate }}
   </button>
-  <button mat-button [mat-dialog-close]="true">Continuar</button>
+  <button mat-button [mat-dialog-close]="true">{{ 'menu.continue' | translate }}</button>
   } @if (type === types.ALERT) {
-  <button mat-button [mat-dialog-close]="true">Cerrar</button>
+  <button mat-button [mat-dialog-close]="true">{{ 'common.button.close' | translate }}</button>
   }
 </mat-dialog-actions>

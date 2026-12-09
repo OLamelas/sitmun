@@ -139,7 +139,7 @@ public class ServiceResourceAccessValidator implements ResourceAccessValidator {
       var territoryExists = territoryRepository.existsByIdAndBlockedFalse(request.getTerId());
       if (!territoryExists) {
         log.warn("Territory not found or blocked: {}", request.getTerId());
-        return false;
+        return Authorization.denied();
       }
     }
 

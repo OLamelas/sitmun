@@ -1,5 +1,6 @@
 {
   "wfsQuery.consult": "Consulta",
+  "wfsQuery.consultTask": "Consulta {{id}}",
   "wfsQuery.search": "Text de cerca",
   "wfsQuery.pick": "Tria un resultat",
   "wfsQuery.idle": "Pendent de consultar",
@@ -7,6 +8,9 @@
   "wfsQuery.loading": "S’està consultant…",
   "wfsQuery.empty": "Cap resultat",
   "wfsQuery.ready": "Resultats disponibles",
+  "wfsQuery.startMapPick": "Tria al mapa",
+  "wfsQuery.mapPickActive": "Passa el cursor per ressaltar; clica per triar. Usa les fletxes i Retorn amb el teclat.",
+  "wfsQuery.cancelMapPick": "Cancel·la la tria",
   "wfsQuery.invalidResponse": "La resposta no té el format o els valors esperats.",
   "wfsQuery.error": "La font no està disponible. Torneu-ho a provar.",
   "wfsQuery.ambiguous": "No s’ha pogut confirmar un únic resultat complet.",

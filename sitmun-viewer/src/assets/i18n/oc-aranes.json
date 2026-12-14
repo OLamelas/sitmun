@@ -1,5 +1,6 @@
 {
   "wfsQuery.consult": "Consultar",
+  "wfsQuery.consultTask": "Consultar {{id}}",
   "wfsQuery.search": "Tèxte de recèrca",
   "wfsQuery.pick": "Trigar un resultat",
   "wfsQuery.idle": "Consulta pendenta",
@@ -7,6 +8,9 @@
   "wfsQuery.loading": "Consulta en cors…",
   "wfsQuery.empty": "Cap resultat",
   "wfsQuery.ready": "Resultats disponibles",
+  "wfsQuery.startMapPick": "Trigar en mapa",
+  "wfsQuery.mapPickActive": "Passatz eth cursor entà ressaltar; clicatz entà trigar. Usatz es flèches e Enter en mapa.",
+  "wfsQuery.cancelMapPick": "Cancel·lar era seleccion en mapa",
   "wfsQuery.invalidResponse": "Era responsa non a eth format ne es valors esperadi.",
   "wfsQuery.error": "Era hònt non ei disponibla. Tornatz a ensajar.",
   "wfsQuery.ambiguous": "Non s’a pogut confirmar un resultat unic e complèt.",

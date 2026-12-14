@@ -1,4 +1,4 @@
-import { editingTask } from './wfs-editing-identity';
+import { editableProfileLayers, editingTask } from './wfs-editing-identity';
 import type { AppCfg } from '../api/model/app-cfg';
 
 describe('WFS edition provenance', () => {
@@ -8,7 +8,7 @@ describe('WFS edition provenance', () => {
       parameters: { typename: { value: 'app:roads' } } };
     const profile = { application: { id: 1, territoryId: 2 }, trees: [], tasks: [task],
       layers: [{ id: 'layer/8', service: 'service/5', layers: ['app:roads'] }],
-      services: [{ id: 'service/5', type: 'WFS' }] } as unknown as AppCfg;
+      services: [{ id: 'service/5', type: 'WFS', url: endpoint }] } as unknown as AppCfg;
     const native: any = { id: 'runtime', type: 'WFS', url: endpoint, featureType: ['app:roads'], options: { profileLayerId: 'layer/8' } };
     return { profile, native, task };
   }
@@ -28,5 +28,15 @@ describe('WFS edition provenance', () => {
     }
     const f = fixture(); f.native.type = 'WMS'; expect(editingTask(f.profile, f.native)).toBeUndefined();
     f.native.type = 'WFS'; f.native.wmsLayer = {}; expect(editingTask(f.profile, f.native)).toBeUndefined();
+  });
+
+  it('lists only profile WFS layers with a correctly scoped edition task', () => {
+    const f = fixture();
+    expect(editableProfileLayers(f.profile).map((layer) => layer.id)).toEqual(['layer/8']);
+    f.task.url = endpoint.replace('/1/2/', '/1/3/');
+    expect(editableProfileLayers(f.profile)).toEqual([]);
+    f.task.url = endpoint;
+    f.task.scope = 'db-edit';
+    expect(editableProfileLayers(f.profile)).toEqual([]);
   });
 });

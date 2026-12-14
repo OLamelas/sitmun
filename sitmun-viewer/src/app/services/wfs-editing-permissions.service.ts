@@ -7,15 +7,19 @@ import { AuthenticationService } from '../auth/services/authentication.service';
 import { NotificationService } from '../notifications/services/NotificationService';
 
 import { CommonService } from '../api/services/common.service';
+import { FeatureAttributeEditingService } from './feature-attribute-editing.service';
 import { MapFeaturePanelService } from './map-feature-panel.service';
-import { editingTask, editingTasks } from './wfs-editing-identity';
+import { LayerCatalogControlHandler } from '../controls/handlers/layer-catalog-control.handler';
+import { editableProfileLayers, editingTask, editingTasks } from './wfs-editing-identity';
 import { getWfsEditingTabId, resolveWfsEditingTabId } from './wfs-editing-tab';
 import {effectiveWfsAttributeAccess, enforceWfsAttributeTransaction, isNewWfsFeature, wfsAttributeDelta} from '../utils/wfs-attribute-policy';
 import { loadVerifiedWfsAttributeSchema } from '../utils/wfs-attribute-schema';
 import { serializeWfsAttributeTransaction } from '../utils/wfs-attribute-transaction';
+import { normalizeWfsFieldQueries } from '../utils/wfs-field-query-draft';
 
 interface Attempt { layer: any; revision: number; }
 type ProfileCheck = 'verified' | 'denied' | 'unavailable';
+interface EditingLayerTarget { profileLayerId: string; layer?: any; }
 interface DraftStore {
   keys(): Promise<string[]>;
   getItem(key: string): Promise<unknown>;
@@ -53,7 +57,9 @@ interface PermissionState {
 export class WfsEditingPermissionsService implements OnDestroy {
   private readonly common = inject(CommonService);
   private readonly translate = inject(TranslateService);
+  private readonly attributeEditing = inject(FeatureAttributeEditingService);
   private readonly panels = inject(MapFeaturePanelService);
+  private readonly layerCatalog = inject(LayerCatalogControlHandler);
   private readonly authentication = inject(AuthenticationService);
   private readonly notifications = inject(NotificationService);
   private readonly states = new Map<any, PermissionState>();
@@ -112,8 +118,10 @@ export class WfsEditingPermissionsService implements OnDestroy {
     });
     this.replace(state, control, 'sitmunAttributeAccess', () => effectiveWfsAttributeAccess(state.profile, control.layer));
     this.replace(state, control, 'sitmunFieldQueries', () => {
-      const definitions = editingTasks(state.profile, control.layer).filter((task) => task.wfsFieldQueries?.version === 1);
-      return definitions.length === 1 ? {config: definitions[0].wfsFieldQueries, tasks: state.profile.tasks,
+      const definitions = editingTasks(state.profile, control.layer).filter((task) =>
+        task.wfsFieldQueries?.version === 1 || task.wfsFieldQueries?.version === 2);
+      return definitions.length === 1 ? {config: normalizeWfsFieldQueries(definitions[0].wfsFieldQueries!,
+        Number(definitions[0].id.split('/').at(-1))), tasks: state.profile.tasks,
         actionUrl: definitions[0].wfsActionUrl, user: state.identity} : undefined;
     });
     this.replace(state, control, 'sitmunIsNewFeature', (feature: any) => isNewWfsFeature(control, feature));
@@ -129,21 +137,8 @@ export class WfsEditingPermissionsService implements OnDestroy {
     this.replace(state, control, 'sitmunWithLayerPermission', (target: any, operation: () => Promise<unknown>) =>
       this.withIntent(state, target, operation));
     this.replace(state, control, 'sitmunProtectEditControl', (edit: any) => this.protectEdit(state, edit));
-    this.replace(state, control, 'sitmunChangeEditingLayer', async (target: any) => {
-      const change = { layer: this.layer(state, target) };
-      try {
-        if (!target) { await control.setLayer(null); return; }
-        if (this.layer(state, target) === control.layer) {
-          if (!this.canMutate(state)) await control.openEditSession();
-          else await control.setLayer(null);
-          return;
-        }
-        state.changing = change;
-        const layer = await control.setLayer(target);
-        if (state.changing === change && this.current(state, state.prepared) && layer && layer === change.layer) await control.openEditSession();
-      } catch { this.message(state, 'wfsEditing.unavailable'); }
-      finally { if (state.changing === change) state.changing = undefined; }
-    });
+    this.replace(state, control, 'sitmunChangeEditingLayer', async (target: any) =>
+      this.changeEditingLayer(state, control, target));
     this.replace(state, control, 'sitmunPermissionFailure', (error: any) => {
       if (typeof error?.reason === 'string' && error.reason.startsWith('invalidInsertField: ')) {
         const message = document.createElement('span');
@@ -365,6 +360,78 @@ export class WfsEditingPermissionsService implements OnDestroy {
     return typeof target === 'string' ? state.map.getLayer?.(target) : target;
   }
 
+  private async resolveEditingLayer(state: PermissionState, target: any): Promise<EditingLayerTarget | null> {
+    if (await this.refresh(state) !== 'verified' || !state.alive) return null;
+    const targetLayer = this.layer(state, target);
+    const targetTask = targetLayer && this.candidate(state, targetLayer)
+      ? editingTask(state.profile, targetLayer) : undefined;
+    const profileLayerId = targetTask?.layer ?? (typeof target === 'string' ? target : undefined);
+    const profileLayer = editableProfileLayers(state.profile).find((layer) => layer.id === profileLayerId);
+    if (!profileLayer) return null;
+
+    let layer = (state.map.workLayers ?? []).find((item: any) =>
+      editingTask(state.profile, item)?.layer === profileLayer.id);
+    if (layer && !this.candidate(state, layer)) layer = undefined;
+    return { profileLayerId: profileLayer.id, layer };
+  }
+
+  private async changeEditingLayer(state: PermissionState, control: any, target: any): Promise<void> {
+    if (!target) { await control.setLayer(null); return; }
+    const resolved = await this.resolveEditingLayer(state, target);
+    if (!resolved) {
+      this.message(state, 'wfsEditing.denied');
+      return;
+    }
+
+    await this.attributeEditing.withLayerSelectionConsent(state.map, resolved.profileLayerId, async () => {
+      let change: { layer: any } | undefined;
+      try {
+        let layer = resolved.layer;
+        if (!layer) {
+          await this.layerCatalog.addProfileLayers(state.map, state.profile, [resolved.profileLayerId]);
+          if (!state.alive) return;
+          layer = (state.map.workLayers ?? []).find((item: any) =>
+            editingTask(state.profile, item)?.layer === resolved.profileLayerId);
+        }
+        if (!layer || !this.candidate(state, layer)) {
+          this.message(state, 'wfsEditing.unavailable');
+          return;
+        }
+        change = { layer };
+        if (layer === control.layer) {
+          layer.setVisibility?.(true);
+          this.revealEditingMenu(state);
+          if (!this.canMutate(state)) await control.openEditSession();
+          else await control.setLayer(null);
+          return;
+        }
+        state.changing = change;
+        const selected = await control.setLayer(layer);
+        this.syncCandidates(state);
+        if (state.changing === change && this.current(state, state.prepared) && selected && selected === change.layer) {
+          layer.setVisibility?.(true);
+          this.revealEditingMenu(state);
+          await control.openEditSession();
+        }
+      } catch { this.message(state, 'wfsEditing.unavailable'); }
+      finally { if (change && state.changing === change) state.changing = undefined; }
+    });
+  }
+
+  private revealEditingMenu(state: PermissionState): void {
+    const slot = state.control.div?.closest?.('[data-tools-tab]') as HTMLElement | null;
+    const panel = slot?.closest('.tc-left-panel') as HTMLElement | null;
+    if (!slot || !panel) return;
+
+    panel.classList.remove('tc-collapsed-left', 'left-collapsed');
+    panel.querySelector('#tools-tab')?.classList.remove('tc-hidden');
+    panel.querySelector('#legend-tab')?.classList.add('tc-hidden');
+    panel.querySelector('.tc-ctl-legend')?.classList.add('tc-hidden');
+    panel.querySelectorAll<HTMLElement>('[data-tools-tab]').forEach((tool) => tool.classList.remove('tc-hidden'));
+    slot.classList.remove('tc-collapsed', 'tc-hidden');
+    state.control.div.classList.remove('tc-collapsed', 'tc-hidden');
+  }
+
   private candidate(state: PermissionState, target: any): boolean {
     const layer = this.layer(state, target);
     return state.alive && state.identity === this.authentication.getLoggedUsername() && !!layer &&
@@ -564,12 +631,16 @@ export class WfsEditingPermissionsService implements OnDestroy {
   private syncCandidates(state: PermissionState): void {
     if (!state.alive) return;
     const selector: HTMLSelectElement | null = state.control.div?.querySelector?.('.tc-ctl-wfsedit-layer-sel');
-    const layers = (state.map.workLayers ?? []).filter((layer: any) => this.candidate(state, layer));
+    const layers = editableProfileLayers(state.profile);
     if (selector) {
-      for (const option of [...selector.options]) if (option.value && !layers.some((layer: any) => layer.id === option.value)) option.remove();
+      for (const option of [...selector.options]) {
+        if (option.value && !layers.some((layer) => layer.id === option.value)) option.remove();
+      }
       for (const layer of layers) if (![...selector.options].some((option) => option.value === layer.id)) {
         selector.add(new Option(layer.title || layer.id, layer.id));
       }
+      const currentTask = editingTask(state.profile, state.control.layer);
+      if (currentTask) selector.value = currentTask.layer!;
     }
     const host = typeof state.map.div === 'string' ? document.getElementById(state.map.div) : state.map.div;
     for (const button of host?.querySelectorAll?.('.tc-ctl-wfsedit-btn-edit') ?? []) {

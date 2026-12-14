@@ -4,6 +4,8 @@ import { of, Subject, throwError } from 'rxjs';
 import type { AppCfg } from '../api/model/app-cfg';
 import { CommonService } from '../api/services/common.service';
 import { AuthenticationService } from '../auth/services/authentication.service';
+import { LayerCatalogControlHandler } from '../controls/handlers/layer-catalog-control.handler';
+import { FeatureAttributeEditingService } from './feature-attribute-editing.service';
 import { MapFeaturePanelService } from './map-feature-panel.service';
 import { WfsEditingPermissionsService } from './wfs-editing-permissions.service';
 import { getWfsEditingTabId } from './wfs-editing-tab';
@@ -13,6 +15,8 @@ describe('WFS permission preflight', () => {
   let fresh: jest.Mock;
   let invalidated: Subject<HTMLElement | null>;
   let identity: string;
+  let addProfileLayers: jest.Mock;
+  let withLayerSelectionConsent: jest.Mock;
   const endpoint = 'http://localhost/middleware/proxy/1/2/WFS/5/8';
   const profile = (allowed = true): AppCfg => ({
     application: { id: 1, territoryId: 2 },
@@ -24,7 +28,8 @@ describe('WFS permission preflight', () => {
 
   function fixture() {
     const layer = { id: 'native-8', type: 'WFS', url: endpoint, featureType: ['app:roads'],
-      options: { profileLayerId: 'layer/8' }, features: [{ data: { name: 'untouched' } }] };
+      options: { profileLayerId: 'layer/8' }, features: [{ data: { name: 'untouched' } }],
+      setVisibility: jest.fn(), getVisibility: () => true };
     const history = { undo: jest.fn(), redo: jest.fn(), setData: jest.fn() };
     const modify = { setLayer: jest.fn(), activate: jest.fn(), deactivate: jest.fn() };
     class Edit {
@@ -52,8 +57,8 @@ describe('WFS permission preflight', () => {
       setLayer, openEditSession: open, getEditableLayer: editable, addLayer: jest.fn(),
       getEditControl: async () => edit, editControl: edit, applyEdits: jest.fn(),
       closeEditSession: close, discardEdits: jest.fn() };
-    const map = { div: document.createElement('div'), workLayers: [layer],
-      getLayer: (id: string) => id === layer.id ? layer : null, toast: jest.fn() };
+    const map: any = { div: document.createElement('div'), workLayers: [layer],
+      getLayer: (id: string) => map.workLayers.find((item: any) => item.id === id) ?? null, toast: jest.fn() };
     return { layer, edit, modify, history, control, map, setLayer, open, editable, close, nativeActivate: edit.activate, nativeUndo: history.undo,
       nativeCoordinates: edit.setFeatureCoordinates, nativeJoin: edit.joinFeatures, nativeChildSetLayer: modify.setLayer, nativeCancel: edit.cancel };
   }
@@ -61,8 +66,14 @@ describe('WFS permission preflight', () => {
   beforeEach(() => {
     fresh = jest.fn().mockReturnValue(of(profile()));
     invalidated = new Subject(); identity = 'alice';
+    addProfileLayers = jest.fn();
+    withLayerSelectionConsent = jest.fn(async (
+      _map: any, _layerId: string, operation: () => Promise<unknown>
+    ) => operation());
     TestBed.configureTestingModule({ providers: [WfsEditingPermissionsService,
       { provide: CommonService, useValue: { fetchMapConfiguration: fresh } },
+      { provide: LayerCatalogControlHandler, useValue: { addProfileLayers } },
+      { provide: FeatureAttributeEditingService, useValue: { withLayerSelectionConsent } },
       { provide: TranslateService, useValue: { instant: (key: string) => key } },
       { provide: AuthenticationService, useValue: { getLoggedUsername: () => identity } },
       { provide: MapFeaturePanelService, useValue: { invalidated$: invalidated } }
@@ -76,6 +87,60 @@ describe('WFS permission preflight', () => {
     f.control.sitmunPermissionHooksVersion = 3;
     delete f.control.sitmunSyncOutcomeVersion;
     expect(() => permissions.install(f.control, f.map, profile())).toThrow('permission hooks');
+  });
+
+  it('lists, adds, reveals and opens an authorized catalog layer outside the map', async () => {
+    const f = fixture();
+    f.map.workLayers = [];
+    addProfileLayers.mockImplementation(async (map: any) => { map.workLayers.push(f.layer); });
+    const panel = document.createElement('section');
+    panel.className = 'tc-left-panel tc-collapsed-left';
+    panel.innerHTML = '<div id="tc-slot-wfsedit" class="tc-collapsed" data-tools-tab></div>';
+    f.map.div.appendChild(panel);
+    panel.querySelector('#tc-slot-wfsedit')!.appendChild(f.control.div);
+    f.control.div.innerHTML = '<select class="tc-ctl-wfsedit-layer-sel"><option value=""></option></select>';
+    permissions.install(f.control, f.map, profile());
+    permissions.registered(f.control);
+
+    expect([...f.control.div.querySelectorAll('option')].map((option) => option.value)).toContain('layer/8');
+    await f.control.sitmunChangeEditingLayer('layer/8');
+
+    expect(addProfileLayers).toHaveBeenCalledWith(f.map, expect.any(Object), ['layer/8']);
+    expect(withLayerSelectionConsent).toHaveBeenCalledWith(f.map, 'layer/8', expect.any(Function));
+    expect(f.control.layer).toBe(f.layer);
+    expect(f.layer.setVisibility).toHaveBeenCalledWith(true);
+    expect(f.open).toHaveBeenCalledTimes(1);
+    expect(panel.classList.contains('tc-collapsed-left')).toBe(false);
+    expect(panel.querySelector('#tc-slot-wfsedit')!.classList.contains('tc-collapsed')).toBe(false);
+  });
+
+  it('does not add a catalog layer when fresh permissions no longer allow editing', async () => {
+    const f = fixture();
+    f.map.workLayers = [];
+    permissions.install(f.control, f.map, profile());
+    fresh.mockReturnValue(of(profile(false)));
+
+    await f.control.sitmunChangeEditingLayer('layer/8');
+
+    expect(addProfileLayers).not.toHaveBeenCalled();
+    expect(f.setLayer).not.toHaveBeenCalled();
+    expect(f.open).not.toHaveBeenCalled();
+    expect(f.map.toast).toHaveBeenLastCalledWith('wfsEditing.denied');
+  });
+
+  it('does not add or reveal a selected layer when session-exit consent is denied', async () => {
+    const f = fixture();
+    f.map.workLayers = [];
+    withLayerSelectionConsent.mockResolvedValue(undefined);
+    permissions.install(f.control, f.map, profile());
+
+    await f.control.sitmunChangeEditingLayer('layer/8');
+
+    expect(withLayerSelectionConsent).toHaveBeenCalledWith(f.map, 'layer/8', expect.any(Function));
+    expect(addProfileLayers).not.toHaveBeenCalled();
+    expect(f.map.workLayers).toEqual([]);
+    expect(f.setLayer).not.toHaveBeenCalled();
+    expect(f.open).not.toHaveBeenCalled();
   });
 
   it('keeps one tab id across reloads and uses different ids for independent tab storage', () => {
@@ -99,8 +164,8 @@ describe('WFS permission preflight', () => {
     const f = fixture();
     const p = profile();
     Object.assign(p.tasks[0], { wfsAttributeSchema: { featureType: '{urn:a}roads', attributes: [
-      { name: 'name', namespace: 'urn:a', type: 'string', geometry: false, generated: false },
-      { name: 'geom', namespace: 'urn:a', type: 'point', geometry: true, generated: false }
+      { name: 'name', namespace: 'urn:a', type: 'string', geometry: false },
+      { name: 'geom', namespace: 'urn:a', type: 'point', geometry: true }
     ] } });
     fresh.mockReturnValue(of(p));
     const parse = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');

@@ -9,10 +9,12 @@ export interface WfsAttributePolicy {
   editableAttributes: string[];
   hiddenAttributes?: string[];
   generatedAttributes?: string[];
+  /** Legacy exception data is retained as opaque profile data, but has no effect. */
+  serviceGeneratedExceptions?: unknown;
 }
 export interface VerifiedWfsAttributeSchema {
   featureType: string;
-  attributes: {name: string; namespace: string; type: string; geometry: boolean; generated: boolean}[];
+  attributes: {name: string; namespace: string; type: string; geometry: boolean}[];
 }
 export interface WfsAttributeAccess {
   schema?: VerifiedWfsAttributeSchema;
@@ -22,10 +24,10 @@ export interface WfsAttributeAccess {
 }
 
 export const wfsAttributeIdentity = (field: {namespace: string; name: string}): string => `{${field.namespace}}${field.name}`;
+const isGenerated = (access: WfsAttributeAccess, identity: string): boolean => access.generated?.has(identity) === true;
 const validIdentities = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 4096 &&
   value.every((name) => typeof name === 'string' && name.length <= 2048 &&
     /^\{[^{}]*\}[\p{L}_][\p{L}\p{N}_.-]*$/u.test(name));
-
 export function effectiveWfsAttributeAccess(profile: AppCfg, layer: any): WfsAttributeAccess {
   const tasks = editingTasks(profile, layer);
   const schemas = tasks.map((task) => task.wfsAttributeSchema).filter((schema): schema is VerifiedWfsAttributeSchema => !!schema);
@@ -37,7 +39,8 @@ export function effectiveWfsAttributeAccess(profile: AppCfg, layer: any): WfsAtt
   for (const task of tasks) {
     const policy = task.wfsAttributePolicy;
     if ((policy?.version === 1 || policy?.version === 2 && validIdentities(policy.hiddenAttributes) &&
-        validIdentities(policy.generatedAttributes)) && policy.featureType === schema.featureType && validIdentities(policy.editableAttributes)) {
+        validIdentities(policy.generatedAttributes))
+        && policy.featureType === schema.featureType && validIdentities(policy.editableAttributes)) {
       policy.editableAttributes.forEach((name) => editable.add(name));
       const taskHidden = new Set(policy.version === 2 ? policy.hiddenAttributes : []);
       hidden = hidden === undefined ? taskHidden : new Set([...hidden].filter((name) => taskHidden.has(name)));
@@ -46,8 +49,7 @@ export function effectiveWfsAttributeAccess(profile: AppCfg, layer: any): WfsAtt
       hidden = new Set();
     }
   }
-  const allowed = new Set(schema.attributes.filter((field) => !field.geometry && !field.generated).map(wfsAttributeIdentity));
-  schema.attributes.filter((field) => field.generated).forEach((field) => generated.add(wfsAttributeIdentity(field)));
+  const allowed = new Set(schema.attributes.filter((field) => !field.geometry).map(wfsAttributeIdentity));
   return {schema, hidden: hidden ?? new Set(), generated,
     editable: new Set([...editable].filter((name) => allowed.has(name) && !generated.has(name) && !hidden?.has(name)))};
 }
@@ -65,14 +67,13 @@ export function projectWfsAttributeAccess(fields: AttributeFormField[], access: 
   return fields.filter((field) => {
     if (!field.schema) return true;
     const identity = wfsAttributeIdentity(field.schema);
-    const generated = access.generated?.has(identity) || access.schema?.attributes.some((item) =>
-      wfsAttributeIdentity(item) === identity && item.generated);
+    const generated = !!field.schema && isGenerated(access, identity);
     return isNew && !generated || !access.hidden?.has(identity);
   }).map((field) => {
     const identity = field.schema ? wfsAttributeIdentity(field.schema) : '';
-    const generated = !!field.schema && (!!access.generated?.has(identity) ||
-      access.schema?.attributes.some((attribute) => attribute.generated && wfsAttributeIdentity(attribute) === identity));
-    const verified = !generated && access.schema?.attributes.some((attribute) => !attribute.geometry && !attribute.generated && wfsAttributeIdentity(attribute) === identity);
+    const generated = !!field.schema && isGenerated(access, identity);
+    const verified = !generated && access.schema?.attributes.some((attribute) =>
+      !attribute.geometry && wfsAttributeIdentity(attribute) === identity);
     const editable = !!verified && (isNew || access.editable.has(identity));
     if (editable) return field;
     const reason = generated ? generatedReason : readOnlyReason;
@@ -125,7 +126,7 @@ export function enforceWfsAttributeTransaction(transaction: Element, access: Wfs
           const field = exact.length === 1 ? exact[0] : local.length === 1 && local[0].namespace === '' &&
             property.namespaceURI === feature.namespaceURI ? local[0] : undefined;
           if (!field) throw new Error('unverified');
-          if (field.generated || access.generated?.has(wfsAttributeIdentity(field))) property.remove();
+          if (isGenerated(access, wfsAttributeIdentity(field))) property.remove();
           else if (field.namespace !== (property.namespaceURI ?? '')) {
             const replacement = transaction.ownerDocument.createElementNS(field.namespace || null, field.name);
             for (const attribute of Array.from(property.attributes)) {
@@ -150,7 +151,7 @@ export function enforceWfsAttributeTransaction(transaction: Element, access: Wfs
         if (key.includes(':') && !reference?.lookupNamespaceURI(key.split(':')[0])) {
           reference?.setAttributeNS('http://www.w3.org/2000/xmlns/', `xmlns:${key.split(':')[0]}`, field.namespace);
         }
-        if (field.generated || access.generated?.has(wfsAttributeIdentity(field)) ||
+        if (isGenerated(access, wfsAttributeIdentity(field)) ||
             !field.geometry && !access.editable.has(wfsAttributeIdentity(field))) denied.add(wfsAttributeIdentity(field));
       }
     }

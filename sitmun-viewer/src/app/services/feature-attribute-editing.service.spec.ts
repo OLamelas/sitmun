@@ -213,7 +213,7 @@ describe('phase 3 form/session coordination', () => {
 
   function grantAttributes(namespace: string, names: string[]): void {
     wfs.sitmunAttributeAccess = () => ({schema: {featureType: namespace === 'http://menorca' ? '{http://menorca}shops' : '{urn:a}items',
-      attributes: names.map((name) => ({name, namespace, type: 'complex', geometry: false, generated: false}))},
+      attributes: names.map((name) => ({name, namespace, type: 'complex', geometry: false}))},
       editable: new Set(names.map((name) => `{${namespace}}${name}`))});
   }
 
@@ -274,6 +274,24 @@ describe('phase 3 form/session coordination', () => {
     await service.connect(wfs, map);
     expect(interaction.on).toHaveBeenCalledTimes(1);
     await click(a);
+  }
+  function activateMapPick(): any {
+    const session = service['sessions'].get(map);
+    if (!session) {
+      throw new Error('Expected an active editing session');
+    }
+    session.activeMapPick = {
+      bindingId: 'map-query',
+      candidates: [],
+      manual: false,
+      choose: jest.fn(),
+      cancel: jest.fn(),
+      feature: a,
+      generation: session.generation,
+      layer
+    };
+    session.mapPickerCleanup = jest.fn();
+    return session;
   }
 
   it('bounds native metadata loading and handles synchronous metadata failures', async () => {
@@ -601,6 +619,41 @@ describe('phase 3 form/session coordination', () => {
     expect(setData).not.toHaveBeenCalled();
   });
 
+  it('keeps map query picking active when switching editable feature is rejected', async () => {
+    await open();
+    form().rows[0].group.controls.text.setValue('draft');
+    const session = activateMapPick();
+    const request = session.activeMapPick;
+
+    const switching = service['selectEditableFeatureFromMap'](session, b);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    answer.next(false);
+
+    expect(await switching).toBe(false);
+    expect(session.currentFeature).toBe(a);
+    expect(session.activeMapPick).toBe(request);
+    expect(form().rows[0].group.controls.text.value).toBe('draft');
+    expect(session.mapPickerCleanup).not.toHaveBeenCalled();
+  });
+
+  it('cancels old map query picking after accepting editable feature switch', async () => {
+    await open();
+    form().rows[0].group.controls.text.setValue('draft');
+    const session = activateMapPick();
+    const cleanup = session.mapPickerCleanup;
+
+    const switching = service['selectEditableFeatureFromMap'](session, b);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    answer.next(true);
+
+    expect(await switching).toBe(true);
+    expect(session.currentFeature).toBe(b);
+    expect(session.activeMapPick).toBeUndefined();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(form().rows[0].group.controls.text.value).toBe('B');
+    expect(setData).not.toHaveBeenCalled();
+  });
+
   it('closes WFSEdit before removing the old layer and can open the next layer form', async () => {
     const openPanel = jest.spyOn(panels, 'open');
     const removeLayer = jest.fn(async (target: any) => target);
@@ -843,6 +896,34 @@ describe('phase 3 form/session coordination', () => {
     await changing;
     expect(wfs.layer).toBe(layer);
     expect(setLayer).not.toHaveBeenCalled();
+  });
+
+  it('asks before a target layer is loaded and only consumes consent for that profile layer', async () => {
+    const setLayer = jest.fn(async (target: any) => { wfs.layer = target; return target; });
+    wfs.setLayer = setLayer;
+    await open();
+    form().cancel.emit();
+    await settle();
+    wfs.layersEditData = { previous: { addedFeaturesLayer: { features: [a] } } };
+    const target = { id: 'runtime-next', options: { profileLayerId: 'profile-next' } };
+    const operation = jest.fn(async () => wfs.setLayer(target));
+
+    const rejected = service.withLayerSelectionConsent(map, 'profile-next', operation);
+    await settle();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(operation).not.toHaveBeenCalled();
+    answer.next(false);
+    expect(await rejected).toBeUndefined();
+    expect(operation).not.toHaveBeenCalled();
+    expect(setLayer).not.toHaveBeenCalled();
+
+    const accepted = service.withLayerSelectionConsent(map, 'profile-next', operation);
+    await settle();
+    answer.next(true);
+    await accepted;
+    expect(operation).toHaveBeenCalledTimes(1);
+    expect(setLayer).toHaveBeenCalledWith(target);
+    expect(wfs.layer).toBe(target);
   });
 
   it('intercepts visibility before mutation and preserves the toggle on cancellation', async () => {

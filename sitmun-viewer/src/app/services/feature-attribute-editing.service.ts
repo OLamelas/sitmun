@@ -30,6 +30,8 @@ import {
   MapFeaturePanelRef,
   MapFeaturePanelService
 } from './map-feature-panel.service';
+import { showWfsMapCandidates } from './wfs-map-selection';
+import type { MapPickerRequest } from './wfs-map-selection';
 
 interface EditingSession {
   changeRevision: number;
@@ -77,6 +79,9 @@ interface EditingSession {
   confirmation?: Promise<boolean>;
   abort: AbortController;
   patches: PatchManager;
+  mapPickQueue: Array<MapPickerRequest & {feature: any; generation: number; layer: any}>;
+  activeMapPick?: MapPickerRequest & {feature: any; generation: number; layer: any};
+  mapPickerCleanup?: () => void;
 }
 
 export interface MapEditingTransition {
@@ -255,6 +260,30 @@ export class FeatureAttributeEditingService implements OnDestroy {
       session.sessionExitApproved = undefined;
     }
   }
+
+  /** Confirm a session switch before a caller adds a target layer to the map. */
+  async withLayerSelectionConsent<T>(
+    map: any,
+    targetProfileLayerId: string,
+    operation: () => Promise<T>
+  ): Promise<T | undefined> {
+    if (this.isMapTransitionPending(map)) return undefined;
+    const session = this.sessions.get(map);
+    if (!session) return operation();
+    const currentLayer = session.wfsEdit.layer;
+    const currentProfileLayerId = currentLayer?.options?.profileLayerId ?? currentLayer?.id;
+    if (currentProfileLayerId === targetProfileLayerId) return operation();
+    if (!await this.confirmSessionExit(session) || this.sessions.get(map) !== session) return undefined;
+
+    const approval = { layer: currentLayer, target: targetProfileLayerId };
+    session.sessionExitApproved = approval;
+    try {
+      return await operation();
+    } finally {
+      if (session.sessionExitApproved === approval) session.sessionExitApproved = undefined;
+    }
+  }
+
   private readonly beforeUnload = (event: BeforeUnloadEvent) => {
     if (!this.hasChangesAtRisk()) return;
     event.preventDefault();
@@ -345,6 +374,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
       rejectedAttributes: new Map(),
       syncing: false,
       nativeEditors: [],
+      mapPickQueue: [],
       patches: createPatchManager(),
       abort: new AbortController()
     };
@@ -549,6 +579,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
   }
 
   private async showFeature(session: EditingSession, feature: any): Promise<void> {
+    this.cancelAllMapPicks(session);
     session.sessionExitApproved = undefined;
     const contextKey = this.contextKey(session, feature);
     if (session.currentContextKey === contextKey && session.panelRef?.isCurrent) {
@@ -614,6 +645,28 @@ export class FeatureAttributeEditingService implements OnDestroy {
     await this.loadFeatureSchema(session, feature, generation);
   }
 
+  private async selectEditableFeatureFromMap(session: EditingSession, feature: any): Promise<boolean> {
+    const request = session.activeMapPick;
+    if (!request || !this.mapPickIsCurrent(session, request.feature, request.generation, request.layer) ||
+        session.transitioning || session.applying || !this.isModifyModeWithoutInteraction(session) ||
+        !this.isFeatureInActiveLayer(session, feature)) return false;
+    if (this.contextKey(session, feature) === session.currentContextKey && session.panelRef?.isCurrent) return false;
+
+    // Confirm before showFeature invalidates the current picker. A rejected
+    // discard therefore leaves both the current draft and picker untouched.
+    const allowed = await this.allowClose(session, 'replace');
+    if (!allowed) return false;
+    if (session.activeMapPick !== request ||
+        !this.mapPickIsCurrent(session, request.feature, request.generation, request.layer) ||
+        !this.isFeatureInActiveLayer(session, feature)) {
+      session.acceptedClose = false;
+      return false;
+    }
+
+    await this.showFeature(session, feature);
+    return session.currentFeature === feature && !!session.panelRef?.isCurrent;
+  }
+
   private mountForm(
     content: HTMLElement,
     ref: MapFeaturePanelRef,
@@ -639,6 +692,9 @@ export class FeatureAttributeEditingService implements OnDestroy {
       session.view!.instance.retryRegistration.subscribe(() => { void this.retryRegistration(session); }),
       session.view!.instance.discardRejected.subscribe(() => { void this.discardRejectedAttributes(session); }),
       session.view!.instance.discardLocal.subscribe(() => this.discardLocalAttributes(session)),
+      session.view!.instance.mapPick.subscribe((request) =>
+        this.queueMapPick(session, session.currentFeature, session.generation, request)),
+      session.view!.instance.cancelMapPick.subscribe((bindingId) => this.cancelMapPick(session, bindingId)),
       session.view!.instance.reload.subscribe(() => {
         void this.allowClose(session, 'replace').then((allowed) => {
           if (allowed && session.currentFeature) this.refreshForm(session);
@@ -901,6 +957,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
       state: 'loading' | 'ready' | 'error';
       fields: AttributeFormField[];
       issues: string[];
+      runInitialQueryTriggers?: boolean;
     }
   ): void {
     const view = session.view;
@@ -911,9 +968,11 @@ export class FeatureAttributeEditingService implements OnDestroy {
       view.setInput('issues', update.issues);
       view.setInput('fieldQueries', update.state === 'ready' && update.issues.length === 0
         ? session.wfsEdit.sitmunFieldQueries?.() : undefined);
+      view.setInput('runInitialQueryTriggers', update.runInitialQueryTriggers ?? true);
       view.setInput('queryPoint', this.queryPoint(session));
       view.setInput('querySavedFeatureId', session.currentFeature && !session.wfsEdit.sitmunIsNewFeature?.(session.currentFeature)
         ? session.currentFeature.id : undefined);
+      view.setInput('map', session.map);
       view.changeDetectorRef.detectChanges();
     });
   }
@@ -943,7 +1002,12 @@ export class FeatureAttributeEditingService implements OnDestroy {
       session.preservationFailed = false;
       session.view?.setInput('error', '');
       session.view?.setInput('conflictNames', []);
-      this.updateView(session, { state: 'ready', fields: session.fields, issues: this.formIssues(session) });
+      this.updateView(session, {
+        state: 'ready',
+        fields: session.fields,
+        issues: this.formIssues(session),
+        runInitialQueryTriggers: false
+      });
       if (session.rejectedAttributes.get(session.wfsEdit.layer)?.length) {
         session.view?.setInput('error', 'attributeForbidden');
         session.view?.setInput('conflictNames', session.rejectedAttributes.get(session.wfsEdit.layer));
@@ -952,7 +1016,12 @@ export class FeatureAttributeEditingService implements OnDestroy {
       session.base = undefined;
       session.preservationFailed = true;
       session.fields = [];
-      this.updateView(session, { state: 'ready', fields: [], issues: this.formIssues(session) });
+      this.updateView(session, {
+        state: 'ready',
+        fields: [],
+        issues: this.formIssues(session),
+        runInitialQueryTriggers: false
+      });
       session.view?.setInput('error', 'unsafeData');
     }
     this.updatePending(session);
@@ -984,6 +1053,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
     const view = session.view;
     view?.setInput('error', '');
     try {
+      view?.instance.pauseQueries();
       if (!this.isCurrent(session, feature, generation) || !session.schema ||
             session.syncing || session.wfsEdit.isSyncing || session.registrationFailed ||
             session.reconciliationFailedLayer === session.wfsEdit.layer || session.issues.length ||
@@ -1014,7 +1084,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
             (!present || attributeValuesEqual(field, proposed, session.base![key]))) return false;
         const identity = field ? wfsAttributeIdentity(field) : '';
         const verified = access.schema?.attributes.find((attribute) => wfsAttributeIdentity(attribute) === identity);
-        return !verified || verified.generated || access.generated?.has(identity) || verified.geometry ||
+        return !verified || access.generated?.has(identity) || verified.geometry ||
           session.wfsEdit.sitmunIsNewFeature?.(feature) !== true && !access.editable.has(identity);
       }).map(([key]) => key);
       if (denied.length) {
@@ -1064,6 +1134,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
       session.applying = false;
       if (this.sessions.get(session.map) === session && session.view === view) {
         view?.setInput('busy', false);
+        view?.instance.resumeQueries();
         view?.changeDetectorRef.detectChanges();
       }
     }
@@ -1209,6 +1280,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
       session.view?.changeDetectorRef.detectChanges();
     });
     this.replaceMember(session, session.wfsEdit, 'sitmunEditingPermissionChanged', (allowed: boolean) => {
+      if (!allowed) this.cancelAllMapPicks(session);
       session.view?.setInput('permissionDenied', !allowed);
       session.view?.changeDetectorRef.detectChanges();
     });
@@ -1577,6 +1649,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
   }
 
   private onPanelClosed(session: EditingSession): void {
+    this.cancelAllMapPicks(session);
     session.panelRef = undefined;
     if (session.pendingFeature) return;
     if (!session.acceptedClose) return; // Forced map/auth cleanup.
@@ -1599,6 +1672,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
     const ref = session.panelRef;
     if (!ref) return true;
     if (session.transitioning || session.applying) return false;
+    this.cancelAllMapPicks(session);
     session.transitioning = true;
     try {
       const closed = await ref.requestClose();
@@ -1673,7 +1747,8 @@ export class FeatureAttributeEditingService implements OnDestroy {
       const consent = session.sessionExitApproved;
       session.sessionExitApproved = undefined;
       if (consent && consent.layer === this.layer &&
-          (consent.target === target || consent.target === nextLayer || consent.target === nextLayer?.id)) {
+          (consent.target === target || consent.target === nextLayer || consent.target === nextLayer?.id ||
+            consent.target === nextLayer?.options?.profileLayerId)) {
         return original.call(this, target, ...args);
       }
       if (session.registrationFailed || session.applying || session.confirmation || session.syncing || this.isSyncing) {
@@ -1826,6 +1901,126 @@ export class FeatureAttributeEditingService implements OnDestroy {
     target.toggleAttribute('checked', checked);
   }
 
+  private queueMapPick(session: EditingSession, feature: any, generation: number, request: MapPickerRequest): void {
+    const layer = session.wfsEdit.layer;
+    if (!feature || !this.mapPickIsCurrent(session, feature, generation, layer)) {
+      request.cancel();
+      return;
+    }
+    const entry: MapPickerRequest & {feature: any; generation: number; layer: any} = {
+      ...request,
+      feature,
+      generation,
+      layer,
+      choose: (index) => {
+        request.choose(index);
+        this.finishMapPick(session, entry);
+      },
+      pickEditableFeature: (pixel) => this.pickEditableFeatureAt(session, pixel),
+      selectEditableFeature: (feature) => this.selectEditableFeatureFromMap(session, feature),
+      cancel: () => {
+        request.cancel();
+        this.finishMapPick(session, entry);
+      }
+    };
+    const config = session.wfsEdit.sitmunFieldQueries?.()?.config;
+    const tabOrder = (bindingId: string) =>
+      config?.bindings?.findIndex((binding: any) => binding.id === bindingId) ?? Number.MAX_SAFE_INTEGER;
+    const promote = !!session.activeMapPick &&
+      (entry.manual && !session.activeMapPick.manual ||
+        !entry.manual && !session.activeMapPick.manual && tabOrder(entry.bindingId) < tabOrder(session.activeMapPick.bindingId));
+    const active = session.activeMapPick;
+    if (promote && active) {
+      const displaced = active;
+      session.activeMapPick = undefined;
+      session.mapPickerCleanup?.();
+      session.mapPickerCleanup = undefined;
+      session.mapPickQueue.push(displaced);
+    }
+    session.mapPickQueue.push(entry);
+    session.mapPickQueue.sort((a, b) => a.manual !== b.manual
+      ? a.manual ? -1 : 1 : tabOrder(a.bindingId) - tabOrder(b.bindingId));
+    this.activateNextMapPick(session);
+  }
+
+  private mapPickIsCurrent(session: EditingSession, feature: any, generation: number, layer: any): boolean {
+    return this.sessions.get(session.map) === session && session.generation === generation &&
+      session.currentFeature === feature && !!session.panelRef?.isCurrent &&
+      session.wfsEdit.layer === layer && session.wfsEdit.sitmunCanMutate?.() !== false && !!layer &&
+      layer.getVisibility?.() !== false;
+  }
+
+  private activateNextMapPick(session: EditingSession): void {
+    if (session.activeMapPick || this.sessions.get(session.map) !== session) return;
+    while (session.mapPickQueue.length) {
+      const request = session.mapPickQueue.shift()!;
+      if (!this.mapPickIsCurrent(session, request.feature, request.generation, request.layer)) {
+        request.cancel();
+        continue;
+      }
+      session.activeMapPick = request;
+      const interactions = [
+        session.interaction,
+        session.modifyControl?.wrap?.selectInteraction,
+        session.modifyControl?.wrap?.modifyInteraction
+      ].filter(Boolean);
+      session.mapPickerCleanup = showWfsMapCandidates(session.map, request,
+        () => this.mapPickIsCurrent(session, request.feature, request.generation, request.layer), interactions);
+      return;
+    }
+  }
+
+  private pickEditableFeatureAt(session: EditingSession, pixel: number[]): any | undefined {
+    if (!this.isModifyModeWithoutInteraction(session)) return undefined;
+    const editableLayer = session.editControl?.layer ?? session.modifyControl?.layer;
+    const olLayer = editableLayer?.wrap?.layer;
+    const map = session.map?.wrap?.map;
+    if (!editableLayer || !olLayer || !map?.getFeaturesAtPixel ||
+        editableLayer.getVisibility?.() === false) return undefined;
+    const hits = map.getFeaturesAtPixel(pixel, {
+      layerFilter: (candidate: any) => candidate === olLayer,
+      hitTolerance: 8
+    }) ?? [];
+    for (const hit of hits) {
+      const feature = hit?._wrap?.parent;
+      if (feature && this.isFeatureInActiveLayer(session, feature)) return feature;
+    }
+    return undefined;
+  }
+
+  private finishMapPick(
+    session: EditingSession,
+    request: MapPickerRequest & {feature: any; generation: number; layer: any}
+  ): void {
+    if (session.activeMapPick !== request) return;
+    session.activeMapPick = undefined;
+    session.mapPickerCleanup?.();
+    session.mapPickerCleanup = undefined;
+    this.activateNextMapPick(session);
+  }
+
+  private cancelMapPick(session: EditingSession, bindingId: string): void {
+    const queued = session.mapPickQueue.filter((request) => request.bindingId === bindingId);
+    session.mapPickQueue = session.mapPickQueue.filter((request) => request.bindingId !== bindingId);
+    const active = session.activeMapPick?.bindingId === bindingId ? session.activeMapPick : undefined;
+    if (active) {
+      session.activeMapPick = undefined;
+      session.mapPickerCleanup?.();
+      session.mapPickerCleanup = undefined;
+    }
+    [...queued, ...(active ? [active] : [])].forEach((request) => request.cancel());
+    this.activateNextMapPick(session);
+  }
+
+  private cancelAllMapPicks(session: EditingSession): void {
+    const requests = [...session.mapPickQueue, ...(session.activeMapPick ? [session.activeMapPick] : [])];
+    session.mapPickQueue = [];
+    session.activeMapPick = undefined;
+    session.mapPickerCleanup?.();
+    session.mapPickerCleanup = undefined;
+    requests.forEach((request) => request.cancel());
+  }
+
   private isRelatedEditingLayer(session: EditingSession, layer: any): boolean {
     const logical = session.wfsEdit?.layer;
     const editable = session.editControl?.layer ?? session.modifyControl?.layer;
@@ -1836,6 +2031,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
   private disconnect(session: EditingSession): void {
     if (this.sessions.get(session.map) !== session) return;
     this.sessions.delete(session.map);
+    this.cancelAllMapPicks(session);
     session.abort.abort();
     session.generation++;
     if (session.activationTimer) clearTimeout(session.activationTimer);

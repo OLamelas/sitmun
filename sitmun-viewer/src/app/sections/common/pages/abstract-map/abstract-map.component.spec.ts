@@ -16,6 +16,7 @@ import type { AppCfg, GeneralCfg } from '@api/model/app-cfg';
 import { CommonService } from '@api/services/common.service';
 import { TranslateService } from '@ngx-translate/core';
 import { of, EMPTY, Subject } from 'rxjs';
+import type { Observable } from 'rxjs';
 import { LayerCatalogControlHandler } from 'src/app/controls/handlers/layer-catalog-control.handler';
 import { AppConfigService } from 'src/app/services/app-config.service';
 import { ConfigLookupService } from 'src/app/services/config-lookup.service';
@@ -91,6 +92,7 @@ describe('AbstractMapComponent lifecycle', () => {
   };
   let locationPath: string;
   let routeParams: Record<string, string>;
+  let routeParams$: Observable<Record<string, string>> | undefined;
   let translate: { getCurrentLang: jest.Mock; use: jest.Mock; onLangChange: unknown };
   let commonService: { fetchMapConfiguration: jest.Mock; updateMessage: jest.Mock };
   let controlRegistry: {
@@ -130,6 +132,7 @@ describe('AbstractMapComponent lifecycle', () => {
     sitnaMapInstances = [];
     locationPath = '/map';
     routeParams = { applicationId: '1', territoryId: '2' };
+    routeParams$ = undefined;
     translate = {
       getCurrentLang: jest.fn(() => 'es'),
       use: jest.fn(() => of({})),
@@ -192,7 +195,7 @@ describe('AbstractMapComponent lifecycle', () => {
           provide: ActivatedRoute,
           useValue: {
             get params() {
-              return of(routeParams);
+              return routeParams$ ?? of(routeParams);
             },
             snapshot: { queryParamMap: { get: () => null } }
           }
@@ -268,7 +271,7 @@ describe('AbstractMapComponent lifecycle', () => {
     const languageChanges = new Subject<any>();
     const translate = TestBed.inject(TranslateService);
     (translate as any).onLangChange = languageChanges;
-    (TestBed.inject(ActivatedRoute) as any).params = EMPTY;
+    routeParams$ = EMPTY;
     (TestBed.inject(AppConfigService).getLocaleForLanguage as any) = (lang: string) => lang;
     const fetch = TestBed.inject(CommonService).fetchMapConfiguration as jest.Mock;
     fetch.mockReturnValue(EMPTY);
@@ -308,7 +311,7 @@ describe('AbstractMapComponent lifecycle', () => {
   it.each([true, false])('revalidates route consent only at actual debounced teardown (authorized=%s)', (authorized) => {
     fakeAsync(() => {
       const params = new Subject<Record<string, string>>();
-      (TestBed.inject(ActivatedRoute) as any).params = params;
+      routeParams$ = params;
       const fetch = TestBed.inject(CommonService).fetchMapConfiguration as jest.Mock;
       fetch.mockReturnValue(EMPTY);
       const editing = TestBed.inject(FeatureAttributeEditingService);

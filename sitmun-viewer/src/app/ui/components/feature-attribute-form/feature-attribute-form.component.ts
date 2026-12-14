@@ -4,7 +4,7 @@ import {
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
-import { Subscription } from 'rxjs';
+import { Observable, Subscription } from 'rxjs';
 import { get as getProjection, transform } from 'ol/proj';
 import type { AppTasks } from '@api/model/app-cfg';
 import { WfsFieldQueryService } from '../../../services/wfs-field-query.service';
@@ -12,6 +12,8 @@ import type { WfsActionContext } from '../../../services/wfs-comparison-action.s
 import { wfsAttributeIdentity } from '../../../utils/wfs-attribute-policy';
 import { WfsFieldQueries, WfsFieldQueryDraft, WfsQueryInput, queryInputValues, queryParameters } from '../../../utils/wfs-field-query-draft';
 import { QueryScalar, queryScalar } from '../../../utils/wfs-field-query-response';
+import { queryGeometry } from '../../../utils/wfs-query-geometry';
+import type { MapQueryCandidate } from '../../../utils/wfs-field-query-draft';
 import { WfsQueryComparisonComponent } from './wfs-query-comparison.component';
 
 import {
@@ -91,7 +93,7 @@ interface FieldRow {
                      @if (targetQuery(row); as target) {
                        <select [id]="'attribute-value-' + index" class="attribute-value"
                           [value]="targetSelection(row, target)"
-                          [disabled]="target.status !== 'ready' || queriesDisabled"
+                           [disabled]="target.binding.result.mode !== 'select' || target.status !== 'ready' || queriesDisabled"
                           [attr.aria-label]="label(row.field)"
                           (change)="chooseTarget(target, $any($event.target).value)">
                           @if (targetSelection(row, target) === '-1') {
@@ -155,15 +157,27 @@ interface FieldRow {
                     @if (usesSearch(query.binding)) {
                       <label>{{ 'wfsQuery.search' | translate }}
                         <input type="search" [value]="query.search" autocomplete="off" maxlength="4096"
-                          (input)="queryDraft?.search(query.binding.field, $any($event.target).value)" />
+                          (input)="queryDraft?.search(identity(row), $any($event.target).value)" />
                       </label>
                     }
-                    @if (query.binding.trigger.mode !== 'debounce' && (query.binding.trigger.mode === 'manual' || query.status === 'idle' || query.status === 'error'
-                      || query.status === 'invalidResponse' || query.status === 'empty' || query.status === 'ambiguous')) {
-                      <button type="button" [disabled]="query.status === 'loading'"
-                        (click)="queryDraft?.execute(query.binding.field)">{{ 'wfsQuery.consult' | translate }}</button>
+                    @if (query.binding.result.mode === 'map' && firstTarget(query, row)) {
+                      @if (query.status === 'ready') {
+                        <button type="button" [disabled]="queriesDisabled" (click)="queryDraft?.chooseMap(query.binding.id)">
+                          {{ 'wfsQuery.startMapPick' | translate }}
+                        </button>
+                      } @else if (query.status === 'selecting') {
+                        <p role="status">{{ 'wfsQuery.mapPickActive' | translate }}</p>
+                        <button type="button" (click)="cancelMapPick.emit(query.binding.id)">
+                          {{ 'wfsQuery.cancelMapPick' | translate }}
+                        </button>
+                      }
                     }
-                    @if (query.status !== 'idle' && query.status !== 'ready') {
+                    @if (query.binding.trigger.mode === 'manual') {
+                      <button type="button" [disabled]="query.status === 'loading'"
+                        [attr.title]="queryTaskName(query)" [attr.aria-label]="'wfsQuery.consultTask' | translate:{id:query.binding.queryTaskId}"
+                        (click)="queryDraft?.execute(query.binding.id)">{{ 'wfsQuery.consultTask' | translate:{id:query.binding.queryTaskId} }}</button>
+                    }
+                    @if (query.status !== 'idle' && query.status !== 'ready' && query.status !== 'selecting') {
                       <p role="status">{{ ('wfsQuery.' + query.status) | translate }}</p>
                     }
                     @if (query.truncated || query.rejected) {
@@ -172,25 +186,12 @@ interface FieldRow {
                         @if (query.rejected) { {{ 'wfsQuery.rejected' | translate:{count:query.rejected} }} }
                       </p>
                     }
-                    @if (query.rows.length) {
-                      <table>
-                        <caption>{{ label(row.field) }}</caption>
-                        <thead><tr>
-                          @for (path of query.binding.result.displayPaths; track $index) { <th scope="col">{{ path }}</th> }
-                        </tr></thead>
-                        <tbody>
-                          @for (result of query.rows; track $index) {
-                            <tr>@for (value of result; track $index) { <td>{{ value }}</td> }</tr>
-                          }
-                        </tbody>
-                      </table>
-                    }
-                    @if (query.binding.result.mode === 'fill') {
+                    @if (query.binding.result.mode === 'fill' && firstTarget(query, row)) {
                       @if (query.confirmation; as confirmation) {
-                        <p role="status">{{ 'wfsQuery.replace' | translate:{field:targetLabel(query), value:confirmation.value} }}</p>
-                        <button type="button" (click)="queryDraft?.confirm(query.binding.field, true)">
+                        <p role="status">{{ 'wfsQuery.replace' | translate:{field:targetLabel(query), value:confirmationValue(query)} }}</p>
+                        <button type="button" (click)="queryDraft?.confirm(query.binding.id, true)">
                           {{ 'wfsQuery.confirmReplace' | translate:{field:targetLabel(query)} }}</button>
-                        <button type="button" (click)="queryDraft?.confirm(query.binding.field, false)">
+                        <button type="button" (click)="queryDraft?.confirm(query.binding.id, false)">
                           {{ 'wfsQuery.keepFieldValue' | translate:{field:targetLabel(query)} }}</button>
                       }
                     }
@@ -233,8 +234,10 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
   @Input() conflictNames: string[] = [];
   @Input() rejectedNames: string[] = [];
   @Input() fieldQueries?: {config: WfsFieldQueries; tasks: AppTasks[]; actionUrl?: string; user?: string};
+  @Input() runInitialQueryTriggers = true;
   @Input() queryPoint?: {crs: string; xy: [number, number]};
   @Input() querySavedFeatureId?: string;
+  @Input() map?: any;
   @Output() readonly dirtyChanged = new EventEmitter<boolean>();
   @Output() readonly apply = new EventEmitter<ReadonlyMap<string, AttributeInput>>();
   @Output() readonly cancel = new EventEmitter<void>();
@@ -243,6 +246,11 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
   @Output() readonly retryRegistration = new EventEmitter<void>();
   @Output() readonly discardRejected = new EventEmitter<void>();
   @Output() readonly discardLocal = new EventEmitter<void>();
+  @Output() readonly mapPick = new EventEmitter<{
+    bindingId: string; candidates: readonly MapQueryCandidate[]; manual: boolean;
+    choose: (index: number) => void; cancel: () => void;
+  }>();
+  @Output() readonly cancelMapPick = new EventEmitter<string>();
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly injector = inject(Injector);
@@ -313,14 +321,26 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
 
   queryPending(row: FieldRow): boolean { return this.queryDraft?.pending(this.identity(row)) ?? false; }
   fieldQuery(row: FieldRow) { return this.queryDraft?.state(this.identity(row)); }
-  targetLabel(query: {binding: {result: {targetField?: string}}}): string {
-    const identity = query.binding.result.targetField;
-    return this.rows.find((row) => this.identity(row) === identity)?.field.name.split(':').at(-1) ?? identity ?? '';
+  targetLabel(query: {binding: {result: {targets: {targetField: string}[]}}}): string {
+    return query.binding.result.targets.map((target) => this.fieldLabel(target.targetField)).join(', ');
+  }
+  confirmationValue(query: {confirmation?: {values: {targetField: string; value: string}[]}}): string {
+    return query.confirmation?.values.map((item) => `${this.fieldLabel(item.targetField)}: ${item.value}`).join(', ') ?? '';
+  }
+  private fieldLabel(identity: string): string {
+    return this.rows.find((row) => this.identity(row) === identity)?.field.name.split(':').at(-1) ?? identity;
+  }
+  queryTaskName(query: {binding: {queryTaskId: number}}): string {
+    const task = this.fieldQueries?.tasks.find((item) => item.id === `task/${query.binding.queryTaskId}`);
+    return typeof task?.name === 'string' ? task.name : `task/${query.binding.queryTaskId}`;
+  }
+  firstTarget(query: {binding: {result: {targets: {targetField: string}[]}}}, row: FieldRow): boolean {
+    return query.binding.result.targets[0]?.targetField === this.identity(row);
   }
   targetQuery(row: FieldRow) {
     const identity = this.identity(row);
     return this.rows.map((item) => this.fieldQuery(item)).find((query) =>
-      query?.binding.result.mode === 'select' && query.binding.result.targetField === identity);
+      query?.binding.result.mode === 'select' && query.binding.result.targets.some((target) => target.targetField === identity));
   }
   targetSelection(_row: FieldRow, query: {selectedIndex: number}): string {
     return query.selectedIndex >= 0 ? String(query.selectedIndex) : '-1';
@@ -331,9 +351,9 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
     if (presence === 'value' && !row.group.controls.text.value) return '""';
     return row.group.controls.text.value || this.label(row.field);
   }
-  chooseTarget(query: {binding: {field: string}}, value: string): void {
+  chooseTarget(query: {binding: {id: string}}, value: string): void {
     const index = Number(value);
-    if (Number.isInteger(index) && index >= 0) this.queryDraft?.choose(query.binding.field, index);
+    if (Number.isInteger(index) && index >= 0) this.queryDraft?.choose(query.binding.id, index);
   }
   usesSearch(binding: {inputs: WfsQueryInput[]}): boolean { return binding.inputs.some((input) => input.fromSearch); }
 
@@ -349,9 +369,10 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
       this.queryDraft = undefined;
       return;
     }
-    const bindings = definition.bindings.filter((binding) => this.queryRow(binding.field)
-      && binding.inputs.every((input) => !input.fromField || this.queryRow(input.fromField))
-      && (!binding.result.targetField || this.queryRow(binding.result.targetField)?.field.editable));
+    const bindings = definition.bindings.filter((binding) =>
+      binding.inputs.every((input) => !input.fromField || this.queryRow(input.fromField))
+      && binding.result.targets.length > 0 && binding.result.targets.every((target) =>
+        this.queryRow(target.targetField)?.field.editable));
     this.queryDraft = new WfsFieldQueryDraft(bindings, {
       field: this.readQueryField,
       coordinate: this.readQueryCoordinate,
@@ -367,12 +388,39 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
         if (!input || input.presence === 'absent') return undefined;
         return input;
       },
-      assign: (target, text) => this.writeQueryTarget(target, {presence: 'value', text}),
+      assign: (values) => values.forEach(({targetField, value}) =>
+        this.writeQueryTarget(targetField, {presence: 'value', text: value})),
+      parseGeometry: (raw, sourceCrs) => {
+        const target = this.map?.getCRS?.() ?? this.map?.getCrs?.() ?? this.map?.crs;
+        if (typeof target !== 'string') throw new Error('invalidResponse');
+        const bundled = (globalThis as typeof globalThis & {
+          TC?: {Util?: {reproject?: (coordinates: number[], source: string, destination: string) => number[]}};
+        }).TC?.Util?.reproject;
+        return queryGeometry(raw, sourceCrs, target, (point, from, to) => {
+          if (getProjection(from) && getProjection(to)) return transform(point, from, to);
+          if (typeof bundled === 'function') return bundled(point, from, to);
+          throw new Error('invalidResponse');
+        });
+      },
+      selectMap: (bindingId, candidates) => new Observable<number | undefined>((observer) => {
+        const request = {
+          bindingId,
+          candidates,
+          manual: this.queryDraft?.state(bindingId)?.binding.trigger.mode === 'manual',
+          choose: (index: number) => { observer.next(index); observer.complete(); },
+          cancel: () => { observer.next(undefined); observer.complete(); }
+        };
+        this.mapPick.emit(request);
+        return () => {
+          this.cancelMapPick.emit(bindingId);
+          request.cancel();
+        };
+      }),
       notify: () => {
         this.updateComparisonInputs();
         this.updateDirty();
       }
-    });
+    }, this.runInitialQueryTriggers);
   }
 
   private queryRow(identity: string): FieldRow | undefined {
@@ -430,6 +478,14 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
     this.queryDraft?.setEnabled(!this.queriesDisabled);
     this.queryDraft?.update();
     this.updateComparisonInputs();
+  }
+
+  pauseQueries(): void {
+    this.queryDraft?.setEnabled(false);
+  }
+
+  resumeQueries(): void {
+    this.refreshQueries();
   }
 
   private updateComparisonInputs(): void {

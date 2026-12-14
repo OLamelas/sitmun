@@ -46,6 +46,25 @@ export function editingTasks(profile: AppCfg, native: any): AppTasks[] {
   }) ?? [];
 }
 
+/** Profile layers with an edition task scoped to this application and territory. */
+export function editableProfileLayers(profile: AppCfg): AppLayer[] {
+  const taskLayerIds = new Set((profile.tasks ?? []).filter((task) => {
+    if (task.type !== 'edition' || task.typeId !== 0 || task.scope !== 'feat-edit' || !task.layer) return false;
+    const layer = profile.layers?.find((entry) => entry.id === task.layer);
+    const service = profile.services?.find((entry) => entry.id === layer?.service);
+    if (!layer || !service || service.type !== 'WFS' || !layer.layers.length ||
+        task.parameters?.typename?.value !== layer.layers.join(',')) return false;
+    const target = url(task.url);
+    const route = target?.pathname.match(/\/proxy\/(\d+)\/(\d+)\/WFS\/(\d+)\/(\d+)\/?$/i);
+    const configuredUrls = [url(layer.url), url(service.url)].filter((value): value is URL => !!value);
+    return !!target && !!route && !target.username && !target.password && !target.hash &&
+      Number(route[1]) === profile.application.id && Number(route[2]) === profile.application.territoryId &&
+      `service/${route[3]}` === layer.service && `layer/${route[4]}` === layer.id &&
+      configuredUrls.some((value) => value.href === target.href);
+  }).map((task) => task.layer!));
+  return (profile.layers ?? []).filter((layer) => taskLayerIds.has(layer.id));
+}
+
 function sameTypes(layer: AppLayer, types: string[], namespace: unknown): boolean {
   if (!types.length || new Set(types).size !== types.length) return false;
   return types.every((type) => layer.layers.includes(type) ||

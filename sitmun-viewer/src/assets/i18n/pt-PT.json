@@ -1,5 +1,6 @@
 {
   "wfsQuery.consult": "Consultar",
+  "wfsQuery.consultTask": "Consultar {{id}}",
   "wfsQuery.search": "Texto de pesquisa",
   "wfsQuery.pick": "Escolher um resultado",
   "wfsQuery.idle": "A aguardar consulta",
@@ -7,6 +8,9 @@
   "wfsQuery.loading": "A consultar…",
   "wfsQuery.empty": "Sem resultados",
   "wfsQuery.ready": "Resultados disponíveis",
+  "wfsQuery.startMapPick": "Escolher no mapa",
+  "wfsQuery.mapPickActive": "Passe o cursor para realçar; clique para escolher. Use as setas e Enter no mapa.",
+  "wfsQuery.cancelMapPick": "Cancelar seleção no mapa",
   "wfsQuery.invalidResponse": "A resposta não contém o formato ou os valores esperados.",
   "wfsQuery.error": "A fonte está indisponível. Tente novamente.",
   "wfsQuery.ambiguous": "Não foi possível confirmar um resultado único e completo.",

@@ -83,7 +83,7 @@ describe('catalog removal with the attribute coordinator', () => {
         schema: { featureType: '{urn:a}items', attributes: [
           // Local XSD elements are unqualified unless elementFormDefault says otherwise.
           { name: 'label', namespace: '', type: '{http://www.w3.org/2001/XMLSchema}string',
-            geometry: false, generated: false }
+            geometry: false }
         ] },
         editable: new Set(['{}label'])
       }),

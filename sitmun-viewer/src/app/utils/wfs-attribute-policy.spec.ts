@@ -4,11 +4,11 @@ import {effectiveWfsAttributeAccess, enforceWfsAttributeTransaction, isNewWfsFea
   projectWfsAttributeAccess, VerifiedWfsAttributeSchema, wfsAttributeDelta} from './wfs-attribute-policy';
 
 const schema: VerifiedWfsAttributeSchema = {featureType: '{urn:a}roads', attributes: [
-  {name: 'id', namespace: 'urn:a', type: '{http://www.w3.org/2001/XMLSchema}int', geometry: false, generated: false},
-  {name: 'name', namespace: 'urn:a', type: '{http://www.w3.org/2001/XMLSchema}string', geometry: false, generated: false},
-  {name: 'details', namespace: 'urn:a', type: 'complex', geometry: false, generated: false},
-  {name: 'gid', namespace: 'urn:a', type: '{http://www.w3.org/2001/XMLSchema}int', geometry: false, generated: true},
-  {name: 'shape', namespace: 'urn:a', type: '{http://www.opengis.net/gml/3.2}PointPropertyType', geometry: true, generated: false}
+  {name: 'id', namespace: 'urn:a', type: '{http://www.w3.org/2001/XMLSchema}int', geometry: false},
+  {name: 'name', namespace: 'urn:a', type: '{http://www.w3.org/2001/XMLSchema}string', geometry: false},
+  {name: 'details', namespace: 'urn:a', type: 'complex', geometry: false},
+  {name: 'gid', namespace: 'urn:a', type: '{http://www.w3.org/2001/XMLSchema}int', geometry: false},
+  {name: 'shape', namespace: 'urn:a', type: '{http://www.opengis.net/gml/3.2}PointPropertyType', geometry: true}
 ]};
 const endpoint = 'http://localhost/middleware/proxy/1/2/WFS/5/8';
 const layer = {id: 'native', type: 'WFS', url: endpoint, featureType: ['a:roads'], options: {profileLayerId: 'layer/8'}};
@@ -51,10 +51,33 @@ describe('WFS attribute authorization projection and wire policy', () => {
     expect(transaction.getElementsByTagNameNS('urn:a', 'id')).toHaveLength(1);
   });
 
-  it('shows hidden ordinary fields on insert but keeps hidden generated fields out of both forms', () => {
+  it('ignores legacy service exceptions and protects only manually marked attributes', () => {
+    const legacy = {version: 2 as const, featureType: schema.featureType, editableAttributes: ['{urn:a}gid'],
+      hiddenAttributes: [], generatedAttributes: [], serviceGeneratedExceptions: ['{urn:a}gid']};
+    const first = {...task([]), wfsAttributePolicy: legacy};
+    const second = {...task([]), wfsAttributePolicy: {...legacy, serviceGeneratedExceptions: 'legacy-invalid-value'}};
+    const access = effectiveWfsAttributeAccess(profile(first, second), layer);
+    expect(access.generated?.has('{urn:a}gid')).toBe(false);
+    expect(access.editable.has('{urn:a}gid')).toBe(true);
+    const insert = new DOMParser().parseFromString(`<w:Transaction xmlns:w="http://www.opengis.net/wfs" xmlns:a="urn:a">
+      <w:Insert><a:roads><a:gid>9</a:gid></a:roads></w:Insert></w:Transaction>`, 'text/xml').documentElement;
+    expect(() => enforceWfsAttributeTransaction(insert, access, {a: 'urn:a'})).not.toThrow();
+    expect(insert.getElementsByTagNameNS('urn:a', 'gid')).toHaveLength(1);
+
+    const manuallyGenerated = {...legacy, editableAttributes: [], generatedAttributes: ['{urn:a}gid']};
+    const generated = effectiveWfsAttributeAccess(profile({...first, wfsAttributePolicy: manuallyGenerated}), layer);
+    expect(generated.generated?.has('{urn:a}gid')).toBe(true);
+    expect(generated.editable.has('{urn:a}gid')).toBe(false);
+    const forged = new DOMParser().parseFromString(`<w:Transaction xmlns:w="http://www.opengis.net/wfs" xmlns:a="urn:a">
+      <w:Update typeName="a:roads"><w:Property><w:Name>a:gid</w:Name><w:Value>10</w:Value></w:Property></w:Update>
+      </w:Transaction>`, 'text/xml').documentElement;
+    expect(() => enforceWfsAttributeTransaction(forged, generated, {a: 'urn:a'})).toThrow('attributeForbidden');
+  });
+
+  it('shows hidden ordinary fields on insert but keeps manually generated fields out of both forms', () => {
     const configured = {...task([]), wfsAttributePolicy: {version: 2, featureType: schema.featureType,
       editableAttributes: [], hiddenAttributes: ['{urn:a}id', '{urn:a}gid'],
-      generatedAttributes: []}};
+      generatedAttributes: ['{urn:a}gid']}};
     const access = effectiveWfsAttributeAccess(profile(configured), layer);
     const fields: AttributeFormField[] = schema.attributes.filter((field) => !field.geometry).map((attribute) => ({
       name: attribute.name, value: undefined, present: false, editable: true, reasons: [],
@@ -71,17 +94,19 @@ describe('WFS attribute authorization projection and wire policy', () => {
   it('unions only authorized task destinations and known ordinary fields, with no implicit mobile migration', () => {
     const wrong = {...task(['{urn:a}details']), layer: 'layer/9'};
     const access = effectiveWfsAttributeAccess(profile(task(['{urn:a}id', '{urn:a}gid']), task(['{urn:a}name']), wrong), layer);
-    expect([...access.editable].sort()).toEqual(['{urn:a}id', '{urn:a}name']);
+    expect([...access.editable].sort()).toEqual(['{urn:a}gid', '{urn:a}id', '{urn:a}name']);
     expect(effectiveWfsAttributeAccess(profile({...task([]), wfsAttributePolicy: undefined, fields: {id: {editable: true}}}), layer).editable.size).toBe(0);
   });
 
-  it('keeps protected values read-only, allows normal id on inserts, and hides only explicitly generated fields', () => {
+  it('keeps protected values read-only and hides only manually generated fields', () => {
     const fields: AttributeFormField[] = schema.attributes.filter((field) => !field.geometry).map((attribute) => ({
       name: attribute.name, value: attribute.name === 'id' ? 123 : attribute.name, present: true, editable: true, reasons: [],
       schema: {...attribute, type: 'string', minOccurs: '0', maxOccurs: '1', nillable: true,
         defaultValue: null, fixedValue: null, facets: [], reasons: []}
     }));
-    const access = effectiveWfsAttributeAccess(profile(task(['{urn:a}name'])), layer);
+    const manual = {...task(['{urn:a}name']), wfsAttributePolicy: {version: 2 as const, featureType: schema.featureType,
+      editableAttributes: ['{urn:a}name'], generatedAttributes: ['{urn:a}gid'], hiddenAttributes: []}};
+    const access = effectiveWfsAttributeAccess(profile(manual), layer);
     const existing = projectWfsAttributeAccess(fields, access, false, 'protected', 'generated');
     expect(existing.find((field) => field.name === 'id')).toMatchObject({editable: false, value: 123});
     expect(existing.find((field) => field.name === 'name')?.editable).toBe(true);
@@ -167,13 +192,13 @@ describe('WFS attribute authorization projection and wire policy', () => {
     expect(wfsAttributeDelta(before, Object.freeze(after), {schema, editable: new Set()})).toEqual({});
   });
 
-  it.each(['http://www.opengis.net/wfs', 'http://www.opengis.net/wfs/2.0'])('rejects the whole wire batch for protected Update properties (%s)', (namespace) => {
+  it.each(['http://www.opengis.net/wfs', 'http://www.opengis.net/wfs/2.0'])('rejects the whole wire batch for manually protected Update properties (%s)', (namespace) => {
     const reference = namespace.endsWith('2.0') ? 'ValueReference' : 'Name';
     const transaction = new DOMParser().parseFromString(`<w:Transaction xmlns:w="${namespace}" xmlns:a="urn:a">
       <w:Insert><a:roads><a:gid>99</a:gid><a:id>7</a:id></a:roads></w:Insert>
       <w:Update typeName="a:roads"><w:Property><w:${reference}>a:name</w:${reference}><w:Value>new</w:Value></w:Property></w:Update>
     </w:Transaction>`, 'text/xml').documentElement;
-    const access = {schema, editable: new Set(['{urn:a}id'])};
+    const access = {schema, editable: new Set(['{urn:a}id']), generated: new Set(['{urn:a}gid'])};
     expect(() => enforceWfsAttributeTransaction(transaction, access, {a: 'urn:a'})).toThrow('attributeForbidden');
     expect(transaction.getElementsByTagNameNS('urn:a', 'gid')).toHaveLength(0);
     expect(transaction.getElementsByTagNameNS('urn:a', 'id')[0].textContent).toBe('7');
@@ -188,8 +213,8 @@ describe('WFS attribute authorization projection and wire policy', () => {
   it.each(['http://www.opengis.net/wfs', 'http://www.opengis.net/wfs/2.0'])(
     'projects and serializes empty-namespace permissions without accepting a qualified grant (%s)', (namespace) => {
       const unqualified: VerifiedWfsAttributeSchema = {...schema, attributes: [
-        {name: 'name', namespace: '', type: '{http://www.w3.org/2001/XMLSchema}string', geometry: false, generated: false},
-        {name: 'protected', namespace: '', type: '{http://www.w3.org/2001/XMLSchema}string', geometry: false, generated: false}
+        {name: 'name', namespace: '', type: '{http://www.w3.org/2001/XMLSchema}string', geometry: false},
+        {name: 'protected', namespace: '', type: '{http://www.w3.org/2001/XMLSchema}string', geometry: false}
       ]};
       const permittedTask = {...task(['{}name', '{urn:a}protected']), wfsAttributeSchema: unqualified};
       const access = effectiveWfsAttributeAccess(profile(permittedTask), layer);

@@ -1,5 +1,6 @@
 {
   "wfsQuery.consult": "Run query",
+  "wfsQuery.consultTask": "Query {{id}}",
   "wfsQuery.search": "Search text",
   "wfsQuery.pick": "Choose a result",
   "wfsQuery.idle": "Query not run",
@@ -7,6 +8,9 @@
   "wfsQuery.loading": "Running query…",
   "wfsQuery.empty": "No results",
   "wfsQuery.ready": "Results available",
+  "wfsQuery.startMapPick": "Choose on map",
+  "wfsQuery.mapPickActive": "Hover to highlight; click to choose. Use arrow keys and Enter from the map.",
+  "wfsQuery.cancelMapPick": "Cancel map selection",
   "wfsQuery.invalidResponse": "The response did not contain the expected format or values.",
   "wfsQuery.error": "The source is unavailable. Try again.",
   "wfsQuery.ambiguous": "A single complete result could not be confirmed.",

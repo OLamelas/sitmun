@@ -1926,3 +1926,67 @@ diff --git a/TC/tool/FeatureTypeParser.js b/TC/tool/FeatureTypeParser.js
              });
          }
          else {
+diff --git a/TC/control/WebComponentControl.js b/TC/control/WebComponentControl.js
+--- a/TC/control/WebComponentControl.js
++++ b/TC/control/WebComponentControl.js
+@@ -197,6 +197,9 @@
+     #downloadDialog;
+     #listeners = {};
+     #firstRender;
++    #templateProcessingPromise;
++    #templateProcessingTemplates;
++    #processedTemplates;
+ 
+     static displayMode = {
+         DOCUMENT: 'document',
+@@ -571,7 +574,9 @@
+             template = self.template;
+             self.template = { [defaultTemplateName]: template };
+         }
+-        if (typeof template !== 'function') {
++        if (typeof template !== 'function' ||
++            this.#processedTemplates !== self.template ||
++            this.#templateProcessingPromise) {
+             await self.#processTemplates();
+             template = self.template[templateId];
+         }
+@@ -589,9 +594,37 @@
+         return this.CLASS === WebComponentControl.prototype.CLASS ? this.localName : this.CLASS;
+     }
+ 
+-    async #processTemplates() {
++    #processTemplates() {
+         const templates = this.template;
+-        if (!templates) return;
++        if (!templates) return Promise.resolve();
++        if (this.#templateProcessingTemplates === templates && this.#templateProcessingPromise) {
++            return this.#templateProcessingPromise;
++        }
++        if (this.#processedTemplates === templates) return Promise.resolve();
++
++        this.#templateProcessingTemplates = templates;
++        const processingPromise = Promise.resolve().then(() => this.#registerTemplates(templates));
++        const sharedPromise = processingPromise.then(
++            () => {
++                if (this.#templateProcessingPromise === sharedPromise) {
++                    this.#processedTemplates = templates;
++                    this.#templateProcessingTemplates = undefined;
++                    this.#templateProcessingPromise = undefined;
++                }
++            },
++            (error) => {
++                if (this.#templateProcessingPromise === sharedPromise) {
++                    this.#templateProcessingTemplates = undefined;
++                    this.#templateProcessingPromise = undefined;
++                }
++                throw error;
++            }
++        );
++        this.#templateProcessingPromise = sharedPromise;
++        return sharedPromise;
++    }
++
++    async #registerTemplates(templates) {
+ 
+         const templatePromises = [];
+         for (let key in templates) {

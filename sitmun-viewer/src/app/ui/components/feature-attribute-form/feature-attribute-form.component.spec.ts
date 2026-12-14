@@ -1,9 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideTranslateService } from '@ngx-translate/core';
+import { TranslateService, provideTranslateService } from '@ngx-translate/core';
 import { FeatureAttributeFormComponent } from './feature-attribute-form.component';
 import { AttributeFormField } from '../../../utils/feature-attribute-draft';
+
+const translations = Object.fromEntries(['ca', 'en'].map((language) => [
+  language,
+  JSON.parse(readFileSync(join(process.cwd(), `src/assets/i18n/${language}.json`), 'utf8'))
+])) as Record<'ca' | 'en', Record<string, unknown>>;
 
 function field(overrides: Partial<AttributeFormField> = {}): AttributeFormField {
   return { name: 'label', value: 'old', present: true, editable: true, reasons: [], schema: {
@@ -114,10 +122,10 @@ describe('FeatureAttributeFormComponent', () => {
     };
     fixture.componentRef.setInput('fields', [makeField('street', 'C1'), makeField('portal', '0010')]);
     fixture.componentRef.setInput('fieldQueries', {
-      config: {version: 1, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
-        field: '{}portal', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}], trigger: {
+      config: {version: 2, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        id: 'portal-query', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}], trigger: {
           mode: 'onDependencyChange', watchFields: ['{}street']
-        }, result: {mode: 'select', itemsPath: '', valuePath: 'id', labelPath: 'label', targetField: '{}portal'}
+        }, result: {mode: 'select', itemsPath: '', labelPath: 'label', targets: [{targetField: '{}portal', valuePath: 'id'}]}
       }]},
       tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
     });
@@ -144,6 +152,53 @@ describe('FeatureAttributeFormComponent', () => {
     http.verify();
   });
 
+  it.each(['ca', 'en'] as const)('shows one translated map-selection instruction in %s', (language) => {
+    const makeField = (name: string, value: string) => {
+      const original = field();
+      return {...original, name, value, verified: true, schema: {...original.schema!, name}};
+    };
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation(language, translations[language] as Parameters<TranslateService['setTranslation']>[1]);
+    translate.use(language);
+    fixture.componentRef.setInput('fields', [
+      makeField('street', 'C1'), makeField('portal', '0010'), makeField('district', 'D1')
+    ]);
+    fixture.componentRef.setInput('map', {getCRS: () => 'EPSG:4326'});
+    fixture.componentRef.setInput('fieldQueries', {
+      config: {version: 2, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        id: 'map-query', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}],
+        trigger: {mode: 'manual'},
+        result: {mode: 'map', itemsPath: '', geometryPath: 'geometry', targets: [
+          {targetField: '{}portal', valuePath: 'id'},
+          {targetField: '{}district', valuePath: 'district'}
+        ]}
+      }]},
+      tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
+    });
+    const cancelMapPick = jest.spyOn(component.cancelMapPick, 'emit');
+    fixture.detectChanges();
+
+    fixture.nativeElement.querySelector('.attribute-query button').click();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/proxy/1/2/WFS-SQL/72?street=C1').flush([{
+      id: '0012', district: 'D2', geometry: {type: 'Point', coordinates: [2, 41]}
+    }]);
+    fixture.detectChanges();
+
+    const statusElements = fixture.nativeElement.querySelectorAll('.attribute-query [role="status"]') as NodeListOf<HTMLElement>;
+    const statuses = Array.from(statusElements)
+      .map((status) => status.textContent.trim());
+    expect(statuses).toEqual([translations[language]['wfsQuery.mapPickActive']]);
+    expect(fixture.nativeElement.textContent).not.toContain('wfsQuery.selecting');
+    const cancelButton: HTMLButtonElement = fixture.nativeElement.querySelector(
+      '.attribute-query button:not([disabled])'
+    );
+    expect(cancelButton.textContent.trim()).toBe(translations[language]['wfsQuery.cancelMapPick']);
+    cancelButton.click();
+    expect(cancelMapPick).toHaveBeenCalledWith('map-query');
+    http.verify();
+  });
+
   it('uses the destination field as a results dropdown and immediately replaces its preserved value', () => {
     const makeField = (name: string, value: string) => {
       const original = field();
@@ -151,15 +206,16 @@ describe('FeatureAttributeFormComponent', () => {
     };
     fixture.componentRef.setInput('fields', [makeField('street', 'C1'), makeField('portal', '0010')]);
     fixture.componentRef.setInput('fieldQueries', {
-      config: {version: 1, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
-        field: '{}street', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}],
+      config: {version: 2, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        id: 'portal-query', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}],
         trigger: {mode: 'manual'},
-        result: {mode: 'select', itemsPath: '', valuePath: 'id', labelPath: 'label', targetField: '{}portal'}
+        result: {mode: 'select', itemsPath: '', labelPath: 'label', targets: [{targetField: '{}portal', valuePath: 'id'}]}
       }]},
-      tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
+      tasks: [{id: 'task/72', name: 'Consulta de portals', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
     });
     fixture.detectChanges();
-    const sourceRow = fixture.nativeElement.querySelector('.attribute-field');
+    const sourceRow = fixture.nativeElement.querySelectorAll('.attribute-field')[1];
+    expect(sourceRow.querySelector('.attribute-query button').getAttribute('title')).toBe('Consulta de portals');
     sourceRow.querySelector('.attribute-query button').click();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/proxy/1/2/WFS-SQL/72?street=C1').flush([
@@ -189,20 +245,21 @@ describe('FeatureAttributeFormComponent', () => {
     };
     fixture.componentRef.setInput('fields', [makeField('street', 'C1'), makeField('portal', '0010')]);
     fixture.componentRef.setInput('fieldQueries', {
-      config: {version: 1, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
-        field: '{}street', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}],
+      config: {version: 2, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        id: 'portal-query', queryTaskId: 72, inputs: [{parameter: 'street', fromField: '{}street'}],
         trigger: {mode: 'manual'},
-        result: {mode: 'select', itemsPath: '', valuePath: 'id', labelPath: 'label', targetField: '{}portal'}
+        result: {mode: 'select', itemsPath: '', labelPath: 'label', targets: [{targetField: '{}portal', valuePath: 'id'}]}
       }]},
       tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
     });
     fixture.detectChanges();
     const targetRow = fixture.nativeElement.querySelectorAll('.attribute-field')[1] as HTMLElement;
+    expect(targetRow.querySelector('.attribute-query button')?.getAttribute('title')).toBe('task/72');
     const dropdown = targetRow.querySelector<HTMLSelectElement>('select.attribute-value')!;
     expect(dropdown.disabled).toBe(true);
     expect(dropdown.options[0].textContent).toContain('0010');
     expect(component.rows[1].group.controls.text.value).toBe('0010');
-    fixture.nativeElement.querySelector('.attribute-query button').click();
+    fixture.nativeElement.querySelectorAll('.attribute-field')[1].querySelector('.attribute-query button').click();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/proxy/1/2/WFS-SQL/72?street=C1').flush({}, {status: 500, statusText: 'Unavailable'});
     fixture.detectChanges();
@@ -212,16 +269,49 @@ describe('FeatureAttributeFormComponent', () => {
     http.verify();
   });
 
+  it('uses field labels in fill confirmation values for any namespace', () => {
+    const makeField = (name: string, namespace: string) => {
+      const original = field({name, verified: true});
+      return {...original, schema: {...original.schema!, name, namespace}};
+    };
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('ca', {wfsQuery: {replace: '{{field}}: {{value}}'}});
+    translate.use('ca');
+    fixture.componentRef.setInput('fields', [
+      makeField('employees', 'http://menorca'), makeField('name', 'urn:other')
+    ]);
+    fixture.componentRef.setInput('fieldQueries', {
+      config: {version: 2, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        id: 'fill-query', queryTaskId: 72, inputs: [], trigger: {mode: 'manual'},
+        result: {mode: 'fill', itemsPath: '', targets: [
+          {targetField: '{http://menorca}employees', valuePath: 'employees'},
+          {targetField: '{urn:other}name', valuePath: 'name'}
+        ]}
+      }]},
+      tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
+    });
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('.attribute-query button').click();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/proxy/1/2/WFS-SQL/72').flush([{employees: '1', name: 'A'}]);
+    fixture.detectChanges();
+    const text = fixture.nativeElement.querySelector('.attribute-query p[role=status]').textContent;
+    expect(text).toContain('employees, name: employees: 1, name: A');
+    expect(text).not.toContain('http://menorca');
+    expect(text).not.toContain('urn:other');
+    http.verify();
+  });
+
   it('never renders a manual Consult button for debounce queries, including error states', () => {
     const searchable = field({name: 'street'});
     searchable.schema = {...searchable.schema!, name: 'street'};
     searchable.verified = true;
     fixture.componentRef.setInput('fields', [searchable]);
     fixture.componentRef.setInput('fieldQueries', {
-      config: {version: 1, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
-        field: '{}street', queryTaskId: 72, inputs: [{parameter: 'q', fromSearch: true}],
+      config: {version: 2, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [{
+        id: 'street-search', queryTaskId: 72, inputs: [{parameter: 'q', fromSearch: true}],
         trigger: {mode: 'debounce', minLength: 3, delayMs: 400},
-        result: {mode: 'show', itemsPath: '', displayPaths: ['label']}
+        result: {mode: 'select', itemsPath: '', labelPath: 'label', targets: [{targetField: '{}street', valuePath: 'id'}]}
       }]},
       tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'}]
     });

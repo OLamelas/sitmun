@@ -333,6 +333,7 @@ class TaskQuerySqlServiceTest {
     Application application = mock(Application.class);
     Territory territory = mock(Territory.class);
     when(task.getId()).thenReturn(201);
+    when(task.getName()).thenReturn("SQL query");
     when(application.getId()).thenReturn(1);
     when(territory.getId()).thenReturn(2);
     when(task.getProperties()).thenReturn(null);
@@ -344,6 +345,7 @@ class TaskQuerySqlServiceTest {
 
     TaskDto result = service.map(task, application, territory);
 
+    assertEquals("SQL query", result.getName());
     assertEquals(
         "http://localhost:8080/middleware/proxy/1/2/WFS-SQL/201", result.getWfsReadUrl());
   }

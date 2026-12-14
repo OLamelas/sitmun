@@ -169,7 +169,7 @@ public class TaskDto {
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private String command;
 
-  /** Human-readable task title for more-info tasks ({@code name} in JSON). */
+  /** Human-readable task title for more-info and SQL/API query tasks ({@code name} in JSON). */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonProperty("name")
   private String name;

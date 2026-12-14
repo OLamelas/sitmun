@@ -65,6 +65,7 @@ public class TaskQuerySqlService implements TaskMapper {
 
     return TaskDto.builder()
         .id(TASK_PROFILE_ID_PREFIX + task.getId())
+        .name(task.getName())
         .type(SIMPLE)
         .typeId(task.getType() != null ? task.getType().getId() : null)
         .scope(SCOPE_SQL)

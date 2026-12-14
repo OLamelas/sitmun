@@ -505,6 +505,7 @@ class TaskQueryWebServiceTest {
     Application application = mock(Application.class);
     Territory territory = mock(Territory.class);
     when(task.getId()).thenReturn(201);
+    when(task.getName()).thenReturn("API query");
     when(application.getId()).thenReturn(1);
     when(territory.getId()).thenReturn(2);
     when(task.getProperties()).thenReturn(Map.of(
@@ -518,6 +519,7 @@ class TaskQueryWebServiceTest {
 
     TaskDto result = service.map(task, application, territory);
 
+    assertEquals("API query", result.getName());
     assertEquals(
         "http://localhost:8080/middleware/proxy/1/2/WFS-API/201", result.getWfsReadUrl());
   }

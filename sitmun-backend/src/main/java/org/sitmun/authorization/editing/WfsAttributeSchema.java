@@ -22,10 +22,10 @@ public record WfsAttributeSchema(String featureType, List<Attribute> attributes)
       "unsignedByte", "unsignedShort", "unsignedInt", "unsignedLong", "decimal", "float", "double",
       "date", "dateTime", "time", "anyURI");
 
-  public record Attribute(String name, String namespace, String type, boolean geometry, boolean generated,
+  public record Attribute(String name, String namespace, String type, boolean geometry,
       @JsonInclude(JsonInclude.Include.NON_NULL) String scalarType) {
-    public Attribute(String name, String namespace, String type, boolean geometry, boolean generated) {
-      this(name, namespace, type, geometry, generated, !geometry && type.startsWith("{" + XSD + "}")
+    public Attribute(String name, String namespace, String type, boolean geometry) {
+      this(name, namespace, type, geometry, !geometry && type.startsWith("{" + XSD + "}")
           && SCALARS.contains(type.substring(type.indexOf('}') + 1)) ? type.substring(type.indexOf('}') + 1) : null);
     }
     public QName identity() { return new QName(namespace, name); }
@@ -167,20 +167,11 @@ public record WfsAttributeSchema(String featureType, List<Attribute> attributes)
             }
             QName type = source.hasAttribute("type") ? WfsXml.expand(source, source.getAttribute("type")) : null;
             boolean geometry = type != null ? geometryType(schema, type, new HashSet<>()) : geometryDerivation(schema, source, new HashSet<>());
-            var generation = WfsXml.children(source).stream()
-                .filter(e -> WfsXml.name(e).equals(new QName(XSD, "annotation")))
-                .flatMap(e -> WfsXml.children(e).stream())
-                .filter(e -> WfsXml.name(e).equals(new QName(XSD, "appinfo"))
-                    && "urn:sitmun:wfs:server-generated".equals(e.getAttribute("source"))).toList();
-            if (generation.size() > 1 || !generation.isEmpty()
-                && !Set.of("true", "false").contains(generation.get(0).getTextContent().trim()))
-              throw new XMLStreamException("Ambiguous generation metadata");
-            boolean generated = generation.size() == 1 && "true".equals(generation.get(0).getTextContent().trim());
             String occurrences = child.getAttribute("maxOccurs");
             String scalar = !geometry && (occurrences.isEmpty() || "1".equals(occurrences))
                 ? scalarType(schema, source, type, new HashSet<>()) : null;
             fields.add(new Attribute(identity.getLocalPart(), identity.getNamespaceURI(), type == null ? "complex" : type.toString(),
-                geometry, generated, scalar));
+                geometry, scalar));
           }
           default -> throw new XMLStreamException("Unsupported feature schema structure");
         }

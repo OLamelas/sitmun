@@ -61,8 +61,7 @@ public record WfsAttributePolicy(int version, String featureType, Set<String> ed
       var policy = read(task.getProperties());
       if (policy == null || !schema.featureType().equals(policy.featureType())) {
         hidden.clear();
-        // A present but uninterpretable policy may contain generation rules we
-        // cannot safely recover. Do not allow another task to bypass them.
+        // A present but uninterpretable policy fails closed for generated fields.
         if (task.getProperties() != null && task.getProperties().containsKey(KEY)) {
           generated.addAll(schema.attributes().stream().filter(a -> !a.geometry())
               .map(WfsAttributeSchema.Attribute::expandedName).toList());
@@ -73,11 +72,9 @@ public record WfsAttributePolicy(int version, String featureType, Set<String> ed
       generated.addAll(policy.generatedAttributes());
       hidden.retainAll(policy.hiddenAttributes());
     }
-    generated.addAll(schema.attributes().stream().filter(a -> !a.geometry() && a.generated())
-        .map(WfsAttributeSchema.Attribute::expandedName).toList());
     generated.retainAll(schema.attributes().stream().filter(a -> !a.geometry())
         .map(WfsAttributeSchema.Attribute::expandedName).toList());
-    editable.retainAll(schema.attributes().stream().filter(a -> !a.geometry() && !a.generated())
+    editable.retainAll(schema.attributes().stream().filter(a -> !a.geometry())
         .map(WfsAttributeSchema.Attribute::expandedName).toList());
     editable.removeAll(generated);
     editable.removeAll(hidden);

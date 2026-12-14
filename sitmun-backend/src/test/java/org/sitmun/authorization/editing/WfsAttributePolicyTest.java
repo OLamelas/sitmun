@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import javax.xml.namespace.QName;
 import javax.xml.stream.XMLStreamException;
 import org.junit.jupiter.api.Test;
@@ -96,7 +97,7 @@ class WfsAttributePolicyTest {
     Task a = task(layer, "{urn:roads}roads", List.of("{urn:roads}name", "{urn:roads}obsolete", "{urn:roads}gid"));
     Task b = task(layer, "{urn:roads}roads", List.of("{urn:roads}id", "{urn:roads}shape"));
     Task wrongType = task(layer, "{urn:other}roads", List.of("{urn:roads}name"));
-    assertEquals(Set.of("{urn:roads}name", "{urn:roads}id"),
+    assertEquals(Set.of("{urn:roads}name", "{urn:roads}id", "{urn:roads}gid"),
         WfsAttributePolicy.effective(layer, List.of(a, b), schema()).editableAttributes());
     assertTrue(WfsAttributePolicy.effective(layer, List.of(a, b, wrongType), schema()).editableAttributes().isEmpty());
     a.setProperties(Map.of("fields", List.of(Map.of("name", "name", "editable", true))));
@@ -118,7 +119,7 @@ class WfsAttributePolicyTest {
     var b = task(layer, "{urn:roads}roads", List.of("{urn:roads}name", "{urn:roads}id"));
     var effective = WfsAttributePolicy.effective(layer, List.of(a, b), schema());
     assertTrue(effective.hiddenAttributes().isEmpty());
-    assertEquals(Set.of("{urn:roads}name", "{urn:roads}gid"), effective.generatedAttributes());
+    assertEquals(Set.of("{urn:roads}name"), effective.generatedAttributes());
     assertEquals(Set.of("{urn:roads}id"), effective.editableAttributes());
     assertEquals(Set.of("{urn:roads}name"), WfsTransaction.forbiddenAttributes(
         tx("<w:Insert><a:roads><a:name>forged</a:name></a:roads></w:Insert>"), schema(), effective));
@@ -128,11 +129,40 @@ class WfsAttributePolicyTest {
   }
 
   @Test
-  void distinguishesInsertUpdateDeleteAndAllowsNormalIdButNotGeneratedGid() throws Exception {
+  void ignoresLegacyServiceGenerationExceptionsAndUsesOnlyManualMarks() throws Exception {
+    var layer = Cartography.builder().id(8).blocked(false)
+        .service(Service.builder().id(5).type("WFS").blocked(false).build()).build();
+    var first = task(layer, "{urn:roads}roads", List.of());
+    var second = task(layer, "{urn:roads}roads", List.of());
+    Map<String, Object> legacyPolicy = Map.of("version", 2, "featureType", "{urn:roads}roads",
+        "editableAttributes", List.of("{urn:roads}gid"), "hiddenAttributes", List.of(),
+        "generatedAttributes", List.of(), "serviceGeneratedExceptions", List.of("legacy-invalid-value"));
+    first.setProperties(Map.of("scope", "feat-edit", WfsAttributePolicy.KEY, legacyPolicy));
+    second.setProperties(Map.of("scope", "feat-edit", WfsAttributePolicy.KEY,
+        Map.of("version", 2, "featureType", "{urn:roads}roads", "editableAttributes", List.of("{urn:roads}gid"),
+            "hiddenAttributes", List.of(), "generatedAttributes", List.of(), "serviceGeneratedExceptions", List.of())));
+
+    var effective = WfsAttributePolicy.effective(layer, List.of(first, second), schema());
+    assertFalse(effective.generatedAttributes().contains("{urn:roads}gid"));
+    assertTrue(effective.editableAttributes().contains("{urn:roads}gid"));
+    assertTrue(WfsTransaction.forbiddenAttributes(tx(
+        "<w:Insert><a:roads><a:gid>9</a:gid></a:roads></w:Insert>"), schema(), effective).isEmpty());
+    assertTrue(WfsTransaction.forbiddenAttributes(tx(update("a:gid")), schema(), effective).isEmpty());
+    assertEquals(Set.of("{urn:roads}gid"), WfsTransaction.forbiddenAttributes(tx(update("a:gid")), schema(),
+        new WfsAttributePolicy(2, schema().featureType(), Set.of("{urn:roads}gid"), Set.of(),
+            Set.of("{urn:roads}gid"))));
+  }
+
+  @Test
+  void ignoresServiceGenerationMetadataAndEnforcesManualMarksAndPermissions() throws Exception {
     var schema = schema();
     var policy = new WfsAttributePolicy(1, schema.featureType(), Set.of("{urn:roads}id"));
     assertTrue(WfsTransaction.forbiddenAttributes(tx("<w:Insert><a:roads><a:name>new</a:name><a:id>9</a:id></a:roads></w:Insert>"), schema, policy).isEmpty());
-    assertEquals(Set.of("{urn:roads}gid"), WfsTransaction.forbiddenAttributes(tx("<w:Insert><a:roads><a:gid>9</a:gid></a:roads></w:Insert>"), schema, policy));
+    assertTrue(WfsTransaction.forbiddenAttributes(tx("<w:Insert><a:roads><a:gid>9</a:gid></a:roads></w:Insert>"), schema, policy).isEmpty());
+    var manuallyGenerated = new WfsAttributePolicy(2, schema.featureType(), Set.of("{urn:roads}id"), Set.of(),
+        Set.of("{urn:roads}gid"));
+    assertEquals(Set.of("{urn:roads}gid"), WfsTransaction.forbiddenAttributes(
+        tx("<w:Insert><a:roads><a:gid>9</a:gid></a:roads></w:Insert>"), schema, manuallyGenerated));
     assertThrows(XMLStreamException.class, () -> WfsTransaction.forbiddenAttributes(
         tx("<w:Insert idgen='ReplaceDuplicate'><a:roads><a:name>protected</a:name></a:roads></w:Insert>"), schema, policy));
     assertThrows(XMLStreamException.class, () -> WfsTransaction.forbiddenAttributes(
@@ -150,8 +180,8 @@ class WfsAttributePolicyTest {
     for (String name : List.of("x:name", "a:unknown", "a:name/child", "a:name[1]", "a:name/@value", "a:*"))
       assertThrows(XMLStreamException.class, () -> WfsTransaction.forbiddenAttributes(tx(update(name)), schema, policy));
     var ambiguous = new WfsAttributeSchema("{urn:roads}roads", List.of(
-        new WfsAttributeSchema.Attribute("name", "urn:roads", "string", false, false),
-        new WfsAttributeSchema.Attribute("name", "urn:other", "string", false, false)));
+        new WfsAttributeSchema.Attribute("name", "urn:roads", "string", false),
+        new WfsAttributeSchema.Attribute("name", "urn:other", "string", false)));
     assertThrows(XMLStreamException.class, () -> WfsTransaction.forbiddenAttributes(tx(update("name")), ambiguous, policy));
     assertTrue(WfsTransaction.forbiddenAttributes(tx(update("a:name")), ambiguous, policy).isEmpty());
     assertTrue(WfsTransaction.forbiddenAttributes(tx(update("a:id")).replace("http://www.opengis.net/wfs", "http://www.opengis.net/wfs/2.0")
@@ -161,27 +191,30 @@ class WfsAttributePolicyTest {
   @Test
   void keepsEmptyAndQualifiedNamespacesDistinctAndReportsGeneratedInsertsCanonically() throws Exception {
     var schema = new WfsAttributeSchema("{urn:roads}roads", List.of(
-        new WfsAttributeSchema.Attribute("name", "", "string", false, false),
-        new WfsAttributeSchema.Attribute("name", "urn:roads", "string", false, false)));
+        new WfsAttributeSchema.Attribute("name", "", "string", false),
+        new WfsAttributeSchema.Attribute("name", "urn:roads", "string", false)));
     var policy = new WfsAttributePolicy(1, schema.featureType(), Set.of("{}name"));
     assertThrows(XMLStreamException.class,
         () -> WfsTransaction.forbiddenAttributes(tx(update("name")), schema, policy));
     assertEquals(Set.of("{urn:roads}name"),
         WfsTransaction.forbiddenAttributes(tx(update("a:name")), schema, policy));
-    assertEquals(Set.of("{}gid"), WfsTransaction.forbiddenAttributes(
+    assertTrue(WfsTransaction.forbiddenAttributes(
         tx("<w:Insert><a:roads><gid>9</gid></a:roads></w:Insert>"),
-        schema(false), new WfsAttributePolicy(1, schema.featureType(), Set.of())));
+        schema(false), new WfsAttributePolicy(1, schema.featureType(), Set.of())).isEmpty());
   }
 
   @Test
   void doesNotInferGenerationFromNamesOrFetchUnverifiableSchemas() throws Exception {
     var plain = parse("""
         <x:schema xmlns:x="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:roads">
-          <x:element name="roads"><x:complexType><x:sequence><x:element name="gid" type="x:int" minOccurs="0"/>
+          <x:element name="roads"><x:complexType><x:sequence><x:element name="gid" type="x:int" minOccurs="0">
+            <x:annotation><x:appinfo source="urn:sitmun:wfs:server-generated">not-a-boolean</x:appinfo></x:annotation>
+          </x:element>
           </x:sequence></x:complexType></x:element>
         </x:schema>
         """);
-    assertFalse(plain.attributes().get(0).generated());
+    assertEquals("int", plain.attributes().get(0).scalarType());
+    assertFalse(new ObjectMapper().writeValueAsString(plain).contains("\"generated\""));
     assertEquals("", plain.attributes().get(0).namespace());
     assertThrows(XMLStreamException.class, () -> parse("""
         <!DOCTYPE schema [<!ENTITY remote SYSTEM "file:///etc/passwd">]>

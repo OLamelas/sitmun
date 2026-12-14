@@ -63,8 +63,10 @@ public class WfsSaveReceipts {
           } else if (transaction.reservationId() != null) {
             var reservations = pending.get(scope);
             if (reservations != null && reservations.remove(transaction.reservationId())) {
-              if (reservations.isEmpty()) pending.remove(scope, reservations);
-              if (!UNKNOWN_FEATURE.equals(id)) saved.put(scope, now.plusSeconds(1200));
+              if (reservations.isEmpty()) {
+                pending.remove(scope, reservations);
+                if (!UNKNOWN_FEATURE.equals(id)) saved.put(scope, now.plusSeconds(1200));
+              }
             }
           }
         }

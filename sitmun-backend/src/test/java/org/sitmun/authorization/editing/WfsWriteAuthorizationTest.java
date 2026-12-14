@@ -80,7 +80,7 @@ class WfsWriteAuthorizationTest {
     when(users.findByUsername("alice"))
         .thenReturn(Optional.of(User.builder().username("alice").build()));
     when(applications.existsById(1)).thenReturn(true);
-    when(territories.existsById(2)).thenReturn(true);
+    when(territories.existsByIdAndBlockedFalse(2)).thenReturn(true);
     when(applications.findById(1)).thenReturn(Optional.of(Application.builder().id(1).build()));
     when(territories.findById(2)).thenReturn(Optional.of(Territory.builder().id(2).build()));
     when(roles.findRolesByApplicationAndUserAndTerritory("alice", 1, 2))

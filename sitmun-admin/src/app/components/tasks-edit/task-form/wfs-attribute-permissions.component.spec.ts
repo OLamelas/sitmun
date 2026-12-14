@@ -7,8 +7,7 @@ import {Subject, of, throwError} from 'rxjs';
 import {CartographyService} from '@app/domain';
 import {TaskPropertiesContract} from '@app/domain/task/models/task-properties';
 import {WfsAttributeSchema} from '@app/domain/task/models/wfs-attribute-policy';
-import {WfsAttributePermissionsComponent, WfsPermissionHeaderComponent, WfsQueryCellComponent} from './wfs-attribute-permissions.component';
-import {WfsQueryDialogComponent} from './wfs-query-dialog.component';
+import {WfsAttributePermissionsComponent, WfsPermissionHeaderComponent} from './wfs-attribute-permissions.component';
 import {usePermissionGridFixture} from './wfs-permissions-grid.fixture';
 
 describe('WFS attribute permission configuration', () => {
@@ -16,10 +15,10 @@ describe('WFS attribute permission configuration', () => {
   let http: HttpTestingController;
   let dialogOpen: jest.Mock;
   const schema: WfsAttributeSchema = {featureType: '{urn:a}roads', attributes: [
-    {name: 'name', namespace: 'urn:a', type: 'string', geometry: false, generated: false},
-    {name: 'id', namespace: 'urn:a', type: 'int', geometry: false, generated: false},
-    {name: 'gid', namespace: 'urn:a', type: 'int', geometry: false, generated: true},
-    {name: 'shape', namespace: 'urn:a', type: 'PointPropertyType', geometry: true, generated: false}
+    {name: 'name', namespace: 'urn:a', type: 'string', geometry: false},
+    {name: 'id', namespace: 'urn:a', type: 'int', geometry: false},
+    {name: 'gid', namespace: 'urn:a', type: 'int', geometry: false},
+    {name: 'shape', namespace: 'urn:a', type: 'PointPropertyType', geometry: true}
   ]};
   const saved = {version: 1, featureType: schema.featureType, editableAttributes: ['{urn:a}name']};
 
@@ -101,8 +100,26 @@ describe('WFS attribute permission configuration', () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
+  it('automatically reloads a saved policy when reopening a task, but not after changing its cartography', async () => {
+    fixture.componentRef.setInput('autoLoadSavedPolicy', true);
+    fixture.componentRef.setInput('taskContext', {id: 2});
+    fixture.detectChanges();
+
+    http.expectOne('/api/cartographies/8/wfs-attribute-schema')
+      .flush({}, {status: 422, statusText: 'Unavailable'});
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.error).toBe(true);
+    expect(fixture.componentInstance.policy).toEqual(saved);
+
+    fixture.componentRef.setInput('cartographyId', 9);
+    fixture.detectChanges();
+    http.expectNone('/api/cartographies/9/wfs-attribute-schema');
+  });
+
   it.each([
-    {featureType: schema.featureType, attributes: [{name: 'id', namespace: 'urn:a', geometry: false, generated: false}]},
+    {featureType: schema.featureType, attributes: [{name: 'id', namespace: 'urn:a', geometry: false}]},
     {featureType: schema.featureType, attributes: [{...schema.attributes[1], type: ''}]},
     {featureType: schema.featureType, attributes: [schema.attributes[1], {...schema.attributes[1], geometry: true}]}
   ])('rejects incomplete or ambiguous schema without changing saved permissions: %p', async (response) => {
@@ -128,12 +145,29 @@ describe('WFS attribute permission configuration', () => {
     expect(fixture.componentInstance.policy).toEqual({...saved, editableAttributes: [],
       obsoleteAttributes: ['{urn:a}removed']});
     await load({...schema, attributes: [...schema.attributes,
-      {name: 'removed', namespace: 'urn:a', type: 'string', geometry: false, generated: false}]});
+      {name: 'removed', namespace: 'urn:a', type: 'string', geometry: false}]});
     const returned = fixture.componentInstance.rows.find((row) => row.identity === '{urn:a}removed')!;
     expect(returned.editable).toBe(false);
     fixture.componentInstance.toggle(returned, true);
     expect(fixture.componentInstance.policy).toEqual({...saved, version: 2, editableAttributes: ['{urn:a}removed'],
       hiddenAttributes: [], generatedAttributes: []});
+  });
+
+  it('ignores legacy service exceptions and preserves them unchanged when saving a manual permission', async () => {
+    const savedException = {version: 2, featureType: schema.featureType, editableAttributes: [],
+      hiddenAttributes: [], generatedAttributes: [], serviceGeneratedExceptions: {legacy: true},
+      obsoleteServiceGeneratedExceptions: ['opaque legacy value']};
+    fixture.componentRef.setInput('policy', savedException);
+    fixture.detectChanges();
+    await load();
+    const gid = fixture.componentInstance.rows.find((row) => row.name === 'gid')!;
+    expect(gid).toMatchObject({generated: false, editable: false});
+    fixture.componentInstance.setPermission(gid, 'editable', true);
+    expect(fixture.componentInstance.policy).toMatchObject({
+      serviceGeneratedExceptions: {legacy: true},
+      obsoleteServiceGeneratedExceptions: ['opaque legacy value'],
+      generatedAttributes: []
+    });
   });
 
   it.each([7, ['{urn:a}id']])('ignores reserved v2 values in v1 and rebuilds them on migration: %p', async (reserved) => {
@@ -148,18 +182,6 @@ describe('WFS attribute permission configuration', () => {
     expect(fixture.componentInstance.policy).not.toHaveProperty('obsoleteHiddenAttributes');
   });
 
-  it('archives service-generated edit grants and does not restore them when the field becomes ordinary', async () => {
-    await load({...schema, attributes: schema.attributes.map((item) => item.name === 'name' ? {...item, generated: true} : item)});
-    expect(fixture.componentInstance.policy).toMatchObject({editableAttributes: [], obsoleteAttributes: ['{urn:a}name']});
-    await load();
-    const name = fixture.componentInstance.rows.find((row) => row.name === 'name')!;
-    expect(name.editable).toBe(false);
-    fixture.componentInstance.toggle(name, true);
-    expect(fixture.componentInstance.policy).not.toHaveProperty('obsoleteAttributes');
-    await load();
-    expect(fixture.componentInstance.rows.find((row) => row.name === 'name')?.editable).toBe(true);
-  });
-
   it('keeps obsolete warnings independently until each returning rule is reassigned', async () => {
     fixture.componentRef.setInput('policy', {version: 2, featureType: schema.featureType,
       editableAttributes: ['{urn:a}removed'], hiddenAttributes: ['{urn:a}removed'],
@@ -167,7 +189,7 @@ describe('WFS attribute permission configuration', () => {
     fixture.detectChanges();
     await load();
     await load({...schema, attributes: [...schema.attributes,
-      {name: 'removed', namespace: 'urn:a', type: 'string', geometry: false, generated: false}]});
+      {name: 'removed', namespace: 'urn:a', type: 'string', geometry: false}]});
     const row = fixture.componentInstance.rows.find((item) => item.name === 'removed')!;
     expect(row).toMatchObject({editable: false, visible: true, generated: false});
     fixture.componentInstance.setPermission(row, 'visible', false);
@@ -180,35 +202,27 @@ describe('WFS attribute permission configuration', () => {
     fixture.componentInstance.setPermission(row, 'editable', true);
     expect(fixture.componentInstance.policy).not.toHaveProperty('obsoleteAttributes');
     await load({...schema, attributes: [...schema.attributes,
-      {name: 'removed', namespace: 'urn:a', type: 'string', geometry: false, generated: false}]});
+      {name: 'removed', namespace: 'urn:a', type: 'string', geometry: false}]});
     expect(fixture.componentInstance.rows.find((item) => item.name === 'removed')?.editable).toBe(true);
   });
 
-  it('starts ordinary fields unchecked without a policy and never grants geometry or generated identifiers', async () => {
+  it('starts ordinary fields unchecked and preserves geometry exclusion', async () => {
     fixture.componentRef.setInput('policy', undefined); fixture.detectChanges();
     await load();
     expect(fixture.componentInstance.rows.map((row) => [row.name, row.editable, row.visible, row.generated]))
-      .toEqual([['name', false, true, false], ['id', false, true, false], ['gid', false, true, true]]);
+      .toEqual([['name', false, true, false], ['id', false, true, false], ['gid', false, true, false]]);
   });
 
-  it('enforces visibility and generation conflicts and preserves their saved policy', async () => {
+  it('lets administrators set and clear the manual generated mark without service confirmation', async () => {
     await load();
     const component = fixture.componentInstance;
-    const name = component.rows.find((row) => row.name === 'name')!;
     const gid = component.rows.find((row) => row.name === 'gid')!;
-    component.setPermission(name, 'visible', false);
-    expect(name).toMatchObject({visible: false, editable: false});
-    component.setPermission(name, 'editable', true);
-    expect(name.editable).toBe(false);
-    component.setPermission(name, 'visible', true);
-    component.setPermission(name, 'generated', true);
-    expect(name).toMatchObject({generated: true, editable: false});
-    component.setPermission(name, 'editable', true);
-    expect(name).toMatchObject({generated: false, editable: true});
-    component.setPermission(gid, 'generated', false);
+    component.setPermission(gid, 'generated', true);
+    expect(gid).toMatchObject({generated: true, editable: false});
     component.setPermission(gid, 'editable', true);
-    expect(gid).toMatchObject({generated: true, editable: false, serviceGenerated: true});
+    expect(gid).toMatchObject({generated: false, editable: true});
     expect(component.policy).toMatchObject({version: 2, hiddenAttributes: [], generatedAttributes: []});
+    expect(dialogOpen).not.toHaveBeenCalled();
   });
 
   it('applies bulk changes only to filtered eligible rows', async () => {
@@ -235,11 +249,12 @@ describe('WFS attribute permission configuration', () => {
     const component = fixture.componentInstance;
     const changed = jest.fn();
     component.policyChange.subscribe(changed);
+    dialogOpen.mockReturnValue({afterClosed: () => of(undefined)});
     let rows: typeof component.rows = [];
     component.grid = {gridApi: {forEachNodeAfterFilter: (visit: (node: unknown) => void) =>
       rows.forEach((data) => visit({data}))}} as any;
     component.toggleFiltered('visible', false);
-    rows = [component.rows.find((row) => row.serviceGenerated)!];
+    rows = [component.rows.find((row) => row.name === 'name')!];
     component.toggleFiltered('editable', true);
     component.toggleFiltered('visible', true);
     expect(changed).not.toHaveBeenCalled();
@@ -248,6 +263,7 @@ describe('WFS attribute permission configuration', () => {
   it('assigns bulk controls only to the corresponding grid headers', async () => {
     await load();
     const columns: any[] = fixture.componentInstance.columns;
+    expect(columns.some((column) => column.headerName === 'wfsQuery.linked')).toBe(false);
     expect(columns[0].headerComponent).toBe(WfsPermissionHeaderComponent);
     expect(columns[1].headerComponent).toBe(WfsPermissionHeaderComponent);
     expect(columns[2].headerComponent).toBeUndefined();
@@ -261,7 +277,7 @@ describe('WFS attribute permission configuration', () => {
     expect(fixture.componentInstance.rows.every((row) => !row.editable)).toBe(true);
   });
 
-  it('invalidates an in-flight response when the task changes on the same cartography', async () => {
+  it('shares a verified layer schema when task context changes on the same cartography', async () => {
     fixture.componentRef.setInput('taskContext', {id: 1}); fixture.detectChanges();
     const pendingLoad = fixture.componentInstance.load();
     const pending = http.expectOne('/api/cartographies/8/wfs-attribute-schema');
@@ -270,14 +286,14 @@ describe('WFS attribute permission configuration', () => {
     fixture.detectChanges();
     pending.flush(schema);
     await pendingLoad;
-    expect(fixture.componentInstance.schema).toBeUndefined();
+    expect(fixture.componentInstance.schema).toEqual(schema);
     expect(fixture.componentInstance.loading).toBe(false);
   });
 
   it('keeps selections on a failed refresh and leaves new attributes unchecked', async () => {
     await load();
     await load({...schema, attributes: [...schema.attributes,
-      {name: 'new', namespace: 'urn:a', type: 'string', geometry: false, generated: false}]});
+      {name: 'new', namespace: 'urn:a', type: 'string', geometry: false}]});
     expect(fixture.componentInstance.rows.find((row) => row.name === 'new')?.editable).toBe(false);
     const failed = fixture.componentInstance.load();
     fixture.detectChanges();
@@ -383,8 +399,10 @@ describe('WFS attribute permission configuration', () => {
     expect(changed).not.toHaveBeenCalled();
     if (change === 'reload') {
       expect(fixture.componentInstance.presentation(fixture.componentInstance.rows[0])?.value).toBe('Current label');
-    } else if (change !== 'destroy') {
+    } else if (change === 'cartography') {
       expect(fixture.componentInstance.schema).toBeUndefined();
+    } else if (change === 'task') {
+      expect(fixture.componentInstance.schema).toEqual(schema);
     } else {
       expect(fixture.componentInstance.presentation(fixture.componentInstance.rows[0])).toBeUndefined();
     }
@@ -399,171 +417,11 @@ describe('WFS attribute permission configuration', () => {
     expect(properties).not.toHaveProperty('wfsAttributePolicy');
   });
 
-  describe('WFS query assignment flow', () => {
-    const catalog = [
-      {id: 5, name: 'Cens', scope: 'API', parameters: []},
-      {id: 9, name: 'Catastr', scope: 'SQL', parameters: []}];
-    const scalarSchema = {...schema, attributes: schema.attributes.map((field) =>
-      field.geometry ? field : {...field, scalarType: 'xsd:string'})};
-    const savedConfig = {version: 1, cartographyId: 8, featureType: schema.featureType, bindings: [{
-      field: '{urn:a}name', queryTaskId: 5, inputs: [], trigger: {mode: 'manual'},
-      result: {mode: 'show', itemsPath: '', displayPaths: ['codi']}}]};
 
-    function mockDialog(result: unknown): void {
-      dialogOpen.mockReturnValue({afterClosed: () => of(result)});
-    }
-    async function configureQueriesAvailable(): Promise<void> {
-      // Reset so load() never prefetches the catalog before the flow under test issues its own request.
-      fixture.componentRef.setInput('fieldQueries', undefined);
-      fixture.componentRef.setInput('pendingQueries', []);
-      await load(scalarSchema);
-      fixture.componentRef.setInput('queryConfigurationAvailable', true);
-      fixture.detectChanges();
-    }
-    async function flushCatalog(withConflicts: boolean): Promise<void> {
-      http.expectOne('/api/wfs-query-catalog').flush(catalog);
-      if (!withConflicts) return;
-      // The advisory cross-task check is only started once the catalog response has settled, so the
-      // request is still queued behind this test's synchronous work (same drain as settle()).
-      await Promise.resolve();
-      await Promise.resolve();
-      http.expectOne((request) => request.url.includes('wfs-query-conflicts')).flush([]);
-    }
-    const namedRow = (name: string) => fixture.componentInstance.rows.find((row) => row.name === name)!;
-
-    it('opens the combined configuration dialog for a new query without creating an intermediate pending selection', async () => {
-      await configureQueriesAvailable();
-      const configured = {...savedConfig.bindings[0], inputs: [{parameter: 'q', fromField: '{urn:a}id'}]};
-      mockDialog({binding: configured});
-      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
-      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
-      const row = namedRow('name');
-      expect(fixture.componentInstance.queryLabel(row)).toBe('wfsQuery.assign');
-      const assigning = fixture.componentInstance.assignQuery(row);
-      await flushCatalog(false);
-      await assigning;
-      expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
-        data: expect.objectContaining({kind: 'binding', lockTask: false,
-          binding: {field: '{urn:a}name', queryTaskId: 0, inputs: [], trigger: {mode: 'manual'},
-            result: {mode: 'show', itemsPath: '', displayPaths: []}}})
-      }));
-      expect(pending).not.toHaveBeenCalled();
-      expect(queries).toHaveBeenCalledWith({version: 1, cartographyId: 8, featureType: schema.featureType,
-        bindings: [configured], panel: undefined});
-    });
-
-    it('leaves the row unassigned when the combined dialog is cancelled', async () => {
-      await configureQueriesAvailable();
-      mockDialog(undefined);
-      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
-      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
-      const row = namedRow('name');
-      const assigning = fixture.componentInstance.assignQuery(row);
-      await flushCatalog(false);
-      await assigning;
-      expect(pending).not.toHaveBeenCalled();
-      expect(queries).not.toHaveBeenCalled();
-      expect(fixture.componentInstance.queryLabel(row)).toBe('wfsQuery.assign');
-    });
-
-    it('opens the same unlocked dialog for a changed task and applies the returned compatible binding', async () => {
-      await configureQueriesAvailable();
-      fixture.componentRef.setInput('fieldQueries', savedConfig);
-      fixture.detectChanges();
-      const changed = {...savedConfig.bindings[0], queryTaskId: 9};
-      mockDialog({binding: changed});
-      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
-      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
-      const row = namedRow('name');
-      expect(fixture.componentInstance.queryBinding(row)).toEqual(savedConfig.bindings[0]);
-      const assigning = fixture.componentInstance.assignQuery(row);
-      await flushCatalog(true);
-      await assigning;
-      expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
-        data: expect.objectContaining({kind: 'binding', lockTask: false, binding: savedConfig.bindings[0]})
-      }));
-      expect(queries).toHaveBeenCalledWith({version: 1, cartographyId: 8, featureType: schema.featureType,
-        bindings: [changed], panel: undefined});
-      expect(pending).not.toHaveBeenCalled();
-    });
-
-    it('keeps the previous binding and configuration when the dialog is cancelled', async () => {
-      await configureQueriesAvailable();
-      fixture.componentRef.setInput('fieldQueries', savedConfig);
-      fixture.detectChanges();
-      mockDialog(undefined);
-      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
-      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
-      const row = namedRow('name');
-      const assigning = fixture.componentInstance.assignQuery(row);
-      await flushCatalog(true);
-      await assigning;
-      expect(queries).not.toHaveBeenCalled();
-      expect(pending).not.toHaveBeenCalled();
-      expect(fixture.componentInstance.queryBinding(row)).toEqual(savedConfig.bindings[0]);
-    });
-
-    it('moves a configured pending row into wfsFieldQueries and clears the pending state', async () => {
-      await configureQueriesAvailable();
-      fixture.componentRef.setInput('pendingQueries', [{field: '{urn:a}name', queryTaskId: 5, taskName: 'Cens'}]);
-      fixture.detectChanges();
-      const configured = {field: '{urn:a}name', queryTaskId: 5, inputs: [{parameter: 'q', fromField: '{urn:a}code'}],
-        trigger: {mode: 'manual'}, result: {mode: 'show', itemsPath: '', displayPaths: ['codi']}};
-      mockDialog({binding: configured});
-      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
-      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
-      const row = namedRow('name');
-      const configuring = fixture.componentInstance.configureQuery(row);
-      await flushCatalog(false);
-      await configuring;
-      expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
-        data: expect.objectContaining({kind: 'binding', lockTask: false, others: [],
-          binding: {field: '{urn:a}name', queryTaskId: 5, inputs: [], trigger: {mode: 'manual'},
-            result: {mode: 'show', itemsPath: ''}}})}));
-      expect(queries).toHaveBeenCalledWith({version: 1, cartographyId: 8, featureType: schema.featureType,
-        bindings: [configured], panel: undefined});
-      expect(pending).toHaveBeenCalledWith([]);
-      expect(fixture.componentInstance.pendingQuery(row)).toBeUndefined();
-    });
-
-    it('keeps the row pending when the configuration form is cancelled', async () => {
-      await configureQueriesAvailable();
-      fixture.componentRef.setInput('pendingQueries', [{field: '{urn:a}name', queryTaskId: 5, taskName: 'Cens'}]);
-      fixture.detectChanges();
-      mockDialog(undefined);
-      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
-      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
-      const row = namedRow('name');
-      const configuring = fixture.componentInstance.configureQuery(row);
-      await flushCatalog(false);
-      await configuring;
-      expect(queries).not.toHaveBeenCalled();
-      expect(pending).not.toHaveBeenCalled();
-      expect(fixture.componentInstance.pendingQuery(row)).toBeDefined();
-      expect(fixture.componentInstance.queryLabel(row)).toBe('Cens');
-    });
-
-    it('retires a configured query or a pending selection explicitly', async () => {
-      await configureQueriesAvailable();
-      fixture.componentRef.setInput('fieldQueries', savedConfig);
-      fixture.componentRef.setInput('pendingQueries', [{field: '{urn:a}id', queryTaskId: 9, taskName: 'Catastr'}]);
-      fixture.detectChanges();
-      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
-      fixture.componentInstance.removeRowBinding(namedRow('name'));
-      expect(queries).toHaveBeenCalledWith(null);
-      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
-      fixture.componentInstance.stopPending(namedRow('id'));
-      expect(pending).toHaveBeenCalledWith([]);
-      // Stopping a pending selection on a row that has none changes nothing.
-      pending.mockClear();
-      fixture.componentInstance.stopPending(namedRow('name'));
-      expect(pending).not.toHaveBeenCalled();
-    });
-  });
 });
 
 describe('WFS permission grid header', () => {
-  it('updates its checkbox on filtering and policy changes and removes grid listeners', () => {
+  it('keeps its mixed state until an update and removes grid listeners on destroy', async () => {
     TestBed.configureTestingModule({imports: [WfsPermissionHeaderComponent], providers: [provideTranslateService()]});
     const fixture = TestBed.createComponent(WfsPermissionHeaderComponent);
     const listeners = new Map<string, () => void>();
@@ -589,7 +447,12 @@ describe('WFS permission grid header', () => {
     expect(toggle).toHaveBeenCalledWith('visible', true);
     expect(fixture.nativeElement.textContent).toContain('Visible');
     checkbox.click();
-    expect(toggle).toHaveBeenCalledWith('visible', true);
+    expect(toggle).toHaveBeenNthCalledWith(2, 'visible', true);
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(checkbox.checked).toBe(false);
+    expect(checkbox.indeterminate).toBe(true);
+    expect(eGridHeader.getAttribute('aria-checked')).toBe('mixed');
     all = true;
     some = false;
     listeners.get('filterChanged')!();
@@ -604,44 +467,5 @@ describe('WFS permission grid header', () => {
     expect(listeners.size).toBe(0);
     expect(column.removeEventListener).toHaveBeenCalled();
     expect(updates.observed).toBe(false);
-  });
-});
-
-describe('WFS query cell actions', () => {
-  it('renders accessible configure and remove icons for a configured query', () => {
-    TestBed.configureTestingModule({imports: [WfsQueryCellComponent], providers: [provideTranslateService()]});
-    const fixture = TestBed.createComponent(WfsQueryCellComponent);
-    const row = {identity: '{urn:a}name'} as any;
-    const action = jest.fn();
-    fixture.componentInstance.agInit({
-      data: row, label: () => 'Cens', enabled: () => true, binding: () => ({}), pending: () => undefined,
-      assign: action, configure: action, remove: action, stop: action
-    } as any);
-    fixture.detectChanges();
-    const buttons: HTMLButtonElement[] = Array.from(fixture.nativeElement.querySelectorAll('button[mat-icon-button]'));
-    expect(buttons).toHaveLength(2);
-    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
-      'wfsQuery.configure', 'wfsQuery.removeQuery'
-    ]);
-    expect(buttons.map((button) => button.querySelector('mat-icon')?.textContent?.trim())).toEqual(['edit', 'delete']);
-    expect(buttons.every((button) => button.parentElement?.classList.contains('wfs-query-actions'))).toBe(true);
-    fixture.destroy();
-  });
-
-  it('uses the rounded add icon used by the other admin grids', () => {
-    TestBed.configureTestingModule({imports: [WfsQueryCellComponent], providers: [provideTranslateService()]});
-    const fixture = TestBed.createComponent(WfsQueryCellComponent);
-    const action = jest.fn();
-    fixture.componentInstance.agInit({
-      data: {identity: '{urn:a}name'} as any, label: () => '', enabled: () => true,
-      binding: () => undefined, pending: () => undefined, assign: action,
-      configure: action, remove: action, stop: action
-    } as any);
-    fixture.detectChanges();
-    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.wfs-query-actions button');
-    const icon = button.querySelector('mat-icon')!;
-    expect(icon.textContent?.trim()).toBe('add_circle_outline');
-    expect(icon.classList.contains('material-icons-round')).toBe(true);
-    fixture.destroy();
   });
 });

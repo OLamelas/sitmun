@@ -29,6 +29,7 @@ import { configureLoggerForTests, provideErrorHandlerForTests } from '@app/testi
 
 import { TaskEditFormComponent } from './task-edit-form.component';
 import {WfsAttributePermissionsComponent} from './wfs-attribute-permissions.component';
+import {WfsAssociatedQueriesComponent} from './wfs-associated-queries.component';
 import {usePermissionGridFixture} from './wfs-permissions-grid.fixture';
 
 describe('TaskEditFormComponent', () => {
@@ -41,6 +42,7 @@ describe('TaskEditFormComponent', () => {
       declarations: [TaskEditFormComponent, FormToolbarComponent],
       imports: [
         WfsAttributePermissionsComponent,
+        WfsAssociatedQueriesComponent,
         RelationGridComponent,
         FormsModule,
         ReactiveFormsModule,
@@ -97,7 +99,33 @@ describe('TaskEditFormComponent', () => {
   afterEach(() => fixture?.destroy());
   afterAll(() => TestBed.resetTestingModule());
 
-  
+  describe('scope-dependent validation', () => {
+    it('clears the required connection error when changing from DB to WFS editing', () => {
+      const {dbEdition, cartographyEdition} = component.codeValues.editionTaskScope;
+      const connection = component.entityForm.get('connectionId')!;
+      const cartography = component.entityForm.get('cartographyId')!;
+
+      component.configureForm(dbEdition);
+      expect(connection.hasError('required')).toBe(true);
+
+      component.configureForm(cartographyEdition);
+
+      expect(connection.hasError('required')).toBe(false);
+      expect(connection.valid).toBe(true);
+      expect(cartography.hasError('required')).toBe(true);
+    });
+
+    it('does not require a connection when WFS editing is selected directly', () => {
+      const {cartographyEdition} = component.codeValues.editionTaskScope;
+      const connection = component.entityForm.get('connectionId')!;
+
+      component.configureForm(cartographyEdition);
+
+      expect(connection.hasError('required')).toBe(false);
+      expect(connection.valid).toBe(true);
+      expect(component.entityForm.get('cartographyId')?.hasError('required')).toBe(true);
+    });
+  });
 
   describe('Grid capability classification', () => {
     it('rolesTable should have picker, updater, and status capabilities', () => {
@@ -133,6 +161,35 @@ describe('TaskEditFormComponent', () => {
       expect(table.supportsDuplicate()).toBe(true);
       expect(table.hasPickerAdd()).toBe(false);
     });
+  });
+
+  it('preserves opaque legacy WFS service exceptions when duplicating a task', () => {
+    const policy = {version: 2, featureType: '{urn:a}roads', editableAttributes: [],
+      hiddenAttributes: [], generatedAttributes: [], serviceGeneratedExceptions: {legacy: true},
+      obsoleteServiceGeneratedExceptions: ['legacy-field']};
+    component.entityToEdit.properties = {wfsAttributePolicy: policy};
+    component.duplicateID = 42;
+    component.postFetchData();
+    expect(component.entityForm.get('wfsAttributePolicy')?.value).toEqual(policy);
+  });
+
+  it('saves and reopens version 2 multi-destination bindings without losing the comparison panel', () => {
+    const config = {version: 2, cartographyId: 8, featureType: '{urn:a}roads', bindings: [{
+      id: 'query-binding', queryTaskId: 5, inputs: [], trigger: {mode: 'manual'},
+      result: {mode: 'select', itemsPath: 'items', labelPath: 'name', targets: [
+        {targetField: '{urn:a}name', valuePath: 'name'},
+        {targetField: '{urn:a}code', valuePath: 'code'}
+      ]}
+    }], panel: {title: 'Compare', left: {}, right: {}}};
+    component.entityID = 7;
+    component.entityToEdit.properties = {scope: 'feat-edit', wfsFieldQueries: config};
+    component.postFetchData();
+    expect(component.entityForm.get('wfsFieldQueries')?.value).toEqual(config);
+    const saved = component.createObject(7).properties;
+    expect(saved['wfsFieldQueries']).toEqual(config);
+    component.entityToEdit.properties = saved;
+    component.postFetchData();
+    expect(component.entityForm.get('wfsFieldQueries')?.value).toEqual(config);
   });
 
   describe('Attributes tab and the real parent save flow', () => {
@@ -186,16 +243,16 @@ describe('TaskEditFormComponent', () => {
       fixture.detectChanges();
     }
 
-    async function loadSchema(namespace: string, includeReturned = false): Promise<void> {
+    async function loadSchema(namespace: string, includeReturned = false, automatic = false): Promise<void> {
       const button: HTMLButtonElement = fixture.nativeElement.querySelector('app-wfs-attribute-permissions button');
-      button.click();
+      if (!automatic) button.click();
       http.expectOne('/api/cartographies/8/wfs-attribute-schema').flush({
         featureType: '{urn:a}roads',
         attributes: [
-          {name: 'name', namespace, type: 'string', geometry: false, generated: false},
+          {name: 'name', namespace, type: 'string', geometry: false},
           ...(includeReturned ? [
-            {name: 'removed', namespace: '', type: 'string', geometry: false, generated: false},
-            {name: 'name', namespace: 'urn:other', type: 'string', geometry: false, generated: false}
+            {name: 'removed', namespace: '', type: 'string', geometry: false},
+            {name: 'name', namespace: 'urn:other', type: 'string', geometry: false}
           ] : [])
         ]
       });
@@ -207,7 +264,7 @@ describe('TaskEditFormComponent', () => {
     it.each(['urn:a', ''])('loads, selects, saves and reopens %s identities without modifying mobile fields', async (namespace) => {
       const original = {scope: 'feat-edit', fields, unknown};
       await openTask(original);
-      expect(fixture.nativeElement.querySelectorAll('[role="tab"]')).toHaveLength(5);
+      expect(fixture.nativeElement.querySelectorAll('[role="tab"]')).toHaveLength(6);
       expect(fixture.nativeElement.querySelectorAll('app-wfs-attribute-permissions')).toHaveLength(1);
       expect(fixture.nativeElement.querySelector('app-relation-grid')).toBeNull();
       await loadSchema(namespace);
@@ -241,7 +298,7 @@ describe('TaskEditFormComponent', () => {
       expect(component.entityForm.pristine).toBe(true);
 
       await openTask(persisted.properties);
-      await loadSchema(namespace);
+      await loadSchema(namespace, false, true);
       expect(fixture.nativeElement.querySelector('app-wfs-permission-checkbox input').checked).toBe(true);
       expect(component.entityToEdit.properties['fields']).toEqual(fields);
       expect(component.entityToEdit.properties['unknown']).toEqual(unknown);
@@ -253,7 +310,7 @@ describe('TaskEditFormComponent', () => {
         version: 1, featureType: '{urn:a}roads', editableAttributes: ['{}removed', '{urn:other}name']
       }};
       await openTask(original);
-      await loadSchema('urn:a');
+      await loadSchema('urn:a', false, true);
       let permissions = fixture.debugElement.query(By.directive(WfsAttributePermissionsComponent)).componentInstance as WfsAttributePermissionsComponent;
       expect(permissions.rows.map((row) => row.identity)).toEqual(['{urn:a}name']);
       expect(component.canSaveEntity).toBe(true);
@@ -286,7 +343,7 @@ describe('TaskEditFormComponent', () => {
       await saving;
 
       await openTask(persisted.properties);
-      await loadSchema('urn:a', true);
+      await loadSchema('urn:a', true, true);
       permissions = fixture.debugElement.query(By.directive(WfsAttributePermissionsComponent)).componentInstance;
       expect(permissions.rows.find((row) => row.identity === '{urn:a}name')?.editable).toBe(changePermission);
       expect(permissions.rows.find((row) => row.identity === '{}removed')?.editable).toBe(false);
@@ -299,7 +356,7 @@ describe('TaskEditFormComponent', () => {
       fixture.nativeElement.querySelector('app-wfs-attribute-permissions button').click();
       http.expectOne('/api/cartographies/8/wfs-attribute-schema').flush({
         featureType: '{urn:a}roads',
-        attributes: [{name: 'name', namespace: 'urn:a', type: 'string', geometry: false, generated: false}]
+        attributes: [{name: 'name', namespace: 'urn:a', type: 'string', geometry: false}]
       });
       await settle();
       const layer = http.expectOne('/api/cartographies/8');
@@ -339,54 +396,9 @@ describe('TaskEditFormComponent', () => {
       expect(component.entityForm.get('wfsAttributePolicy')?.value).toEqual(expected);
     });
 
-    it('blocks the save while a WFS query assignment is pending and never sends an incomplete configuration', async () => {
-      const original = {scope: 'feat-edit', fields, unknown};
-      await openTask(original);
-      await loadSchema('urn:a');
-      const permissions = fixture.debugElement.query(By.directive(WfsAttributePermissionsComponent))
-        .componentInstance as WfsAttributePermissionsComponent;
-      component.entityForm.get('pendingWfsQueries')!.setValue([{field: '{urn:a}name', queryTaskId: 5, taskName: 'Cens'}]);
-      component.entityForm.markAsDirty();
-      fixture.detectChanges();
-      expect(permissions.pendingQueries).toEqual([{field: '{urn:a}name', queryTaskId: 5, taskName: 'Cens'}]);
-      expect(component.hasPendingWfsQueries).toBe(true);
-      expect(component.canSaveEntity).toBe(false);
-      expect(await component.onSaveButtonClicked()).toBe(false); // saving is blocked, so nothing is sent
-      expect(component.pendingWfsQuerySummary).toContain('{urn:a}name → Cens');
-      const alert = Array.from(fixture.nativeElement.querySelectorAll('[role=alert]'))
-        .find((element: HTMLElement) => element.textContent?.includes('wfsQuery.pendingSaveBlocked'));
-      expect(alert).toBeDefined();
-      // `nativeElement` is untyped, so Array.from would otherwise infer an unknown element type.
-      const clear = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
-        .find((button) => button.textContent?.includes('wfsQuery.clearPending'))!;
-      clear.click();
-      fixture.detectChanges();
-      expect(component.hasPendingWfsQueries).toBe(false);
-      expect(permissions.pendingQueries).toEqual([]);
-      expect(component.canSaveEntity).toBe(true);
-
-      const saving = component.onSaveButtonClicked();
-      const update = http.expectOne({method: 'PUT', url: '/api/tasks/7'});
-      expect(update.request.body).not.toHaveProperty('pendingWfsQueries');
-      expect(update.request.body.properties).not.toHaveProperty('wfsFieldQueries');
-      expect(update.request.body.properties).toEqual(original); // the pending draft never reaches the backend
-      const persisted = {id: 7, name: 'Road permissions', groupId: 1, cartographyId: 8,
-        connectionId: null, properties: update.request.body.properties, _links: links};
-      update.flush(persisted);
-      await settle();
-      http.expectOne('/api/tasks/7?projection=view').flush(persisted);
-      await settle();
-      http.expectOne({method: 'DELETE', url: '/api/tasks/7/connection'}).flush(null);
-      await settle();
-      http.expectOne({method: 'PUT', url: '/api/tasks/7/cartography'}).flush(null);
-      await settle();
-      http.expectOne('/api/tasks/7?projection=view').flush(persisted);
-      await saving;
-      expect(component.entityForm.get('pendingWfsQueries')?.value).toEqual([]);
-    });
-
     it('retains the original DB field grid and its add/edit capabilities', async () => {
       await openTask({scope: 'db-edit', fields, unknown});
+      expect(fixture.nativeElement.querySelectorAll('[role="tab"]')).toHaveLength(5);
       expect(fixture.nativeElement.querySelector('app-wfs-attribute-permissions')).toBeNull();
       const grid = fixture.debugElement.query(By.directive(RelationGridComponent));
       expect(grid.componentInstance.table).toBe(component['fieldsTable']);

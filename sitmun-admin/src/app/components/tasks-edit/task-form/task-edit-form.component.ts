@@ -37,7 +37,6 @@ import {
 import {TaskEditionField, TaskFieldType} from "@app/domain/task/models/task-edition-fields.model";
 import {TaskEditionParameter, TaskParameterType} from "@app/domain/task/models/task-edition-parameter.model";
 import { TaskPropertiesContract } from "@app/domain/task/models/task-properties";
-import {WfsPendingQuery, readWfsPendingQueries} from "@app/domain/task/models/wfs-field-queries";
 import {
   canKeepOrUpdate,
   onCreate,
@@ -299,14 +298,13 @@ export class TaskEditFormComponent extends BaseFormComponent<TaskProjection> {
       throw new Error('Cannot initialize form: entity is undefined');
     }
 
+    const savedWfsPolicy = TaskPropertiesContract.getWfsAttributePolicy(this.entityToEdit.properties);
     this.entityForm = new FormGroup({
       wfsAttributePolicy: new FormControl<unknown>({
-        value: TaskPropertiesContract.getWfsAttributePolicy(this.entityToEdit.properties),
+        value: savedWfsPolicy,
         disabled: false
       }, {nonNullable: true}),
       wfsFieldQueries: new FormControl(this.isNewOrDuplicated() ? undefined : this.entityToEdit.properties?.['wfsFieldQueries']),
-      // Draft-only admin state: never serialized into task properties (see createObject).
-      pendingWfsQueries: new FormControl<WfsPendingQuery[]>([], {nonNullable: true}),
       name: new FormControl(this.entityToEdit.name, {
         validators: [Validators.maxLength(512), Validators.required],
         nonNullable: true
@@ -340,8 +338,7 @@ export class TaskEditFormComponent extends BaseFormComponent<TaskProjection> {
    */
   createObject(id: number = null): Task {
     let safeToEdit = TaskProjection.fromObject(this.entityToEdit);
-    // pendingWfsQueries is draft-only and must never reach the projection.
-    const {pendingWfsQueries, ...formValues} = this.entityForm.getRawValue();
+    const formValues = this.entityForm.getRawValue();
     safeToEdit = Object.assign(safeToEdit,
       formValues,
       {
@@ -413,6 +410,8 @@ export class TaskEditFormComponent extends BaseFormComponent<TaskProjection> {
         this.entityForm.get('cartographyId').removeValidators(Validators.required);
         this.entityForm.get('cartographyId').disable();
       }
+      this.entityForm.get('connectionId').updateValueAndValidity();
+      this.entityForm.get('cartographyId').updateValueAndValidity();
     }
 
     /**
@@ -493,26 +492,6 @@ export class TaskEditFormComponent extends BaseFormComponent<TaskProjection> {
     return !this.isNewOrDuplicated() && !!this.entityID &&
       this.entityToEdit?.cartographyId === this.entityForm?.get('cartographyId')?.value;
   }
-
-  /** Rows whose query was assigned in the picker but is not configured yet. */
-  get pendingWfsQueries(): WfsPendingQuery[] {
-    return readWfsPendingQueries(this.entityForm?.get('pendingWfsQueries')?.value);
-  }
-
-  get hasPendingWfsQueries(): boolean { return this.pendingWfsQueries.length > 0; }
-
-  get pendingWfsQuerySummary(): string {
-    return this.pendingWfsQueries.map((entry) => `${entry.field} → ${entry.taskName}`).join(', ');
-  }
-
-  clearPendingWfsQueries(): void {
-    if (!this.hasPendingWfsQueries) return;
-    this.entityForm?.get('pendingWfsQueries')?.setValue([]);
-    this.entityForm?.markAsDirty();
-  }
-
-  /** An incomplete query assignment may never reach the backend, so saving stays blocked. */
-  override get canSaveEntity(): boolean { return super.canSaveEntity && !this.hasPendingWfsQueries; }
 
   /**
    * Label keys for the validation banner. Only includes fields that are mandatory for the current scope.

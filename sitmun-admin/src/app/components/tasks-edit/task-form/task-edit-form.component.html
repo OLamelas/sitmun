@@ -217,18 +217,8 @@
             [taskContext]="entityForm"
             [formats]="codeList('cartographyParameter.format')"
             [policy]="entityForm.get('wfsAttributePolicy').value"
-            [queryConfigurationAvailable]="queryConfigurationAvailable"
-            [fieldQueries]="entityForm.get('wfsFieldQueries').value"
-            [pendingQueries]="entityForm.get('pendingWfsQueries').value"
-            (fieldQueriesChange)="entityForm.get('wfsFieldQueries').setValue($event); entityForm.markAsDirty()"
-            (pendingQueriesChange)="entityForm.get('pendingWfsQueries').setValue($event); entityForm.markAsDirty()"
+            [autoLoadSavedPolicy]="!isNewOrDuplicated() && entityForm.get('wfsAttributePolicy').value != null"
             (policyChange)="entityForm.get('wfsAttributePolicy').setValue($event); entityForm.markAsDirty()" />
-          @if (hasPendingWfsQueries) {
-            <p role="alert">{{ 'wfsQuery.pendingSaveBlocked' | translate:{fields: pendingWfsQuerySummary} }}</p>
-            <button mat-button type="button" (click)="clearPendingWfsQueries()">
-              {{ 'wfsQuery.clearPending' | translate }}
-            </button>
-          }
         }
         @if (dataLoaded && isDBEditionScope()) {
           <app-relation-grid
@@ -280,6 +270,26 @@
       </mat-card-content>
     </mat-card>
   </mat-tab>
+  @if (dataLoaded && isCartographyEditionScope()) {
+    <mat-tab label="{{ 'wfsQuery.tab' | translate }}">
+      <ng-template matTabContent>
+        <mat-card appearance="outlined" class="sitmun-mat-card-margin">
+          <mat-card-header>
+            <mat-card-title>{{ 'wfsQuery.tab' | translate }}</mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
+            <app-wfs-associated-queries
+              [cartographyId]="entityForm.get('cartographyId').value"
+              [taskId]="entityID > 0 ? entityID : null"
+              [policy]="entityForm.get('wfsAttributePolicy').value"
+              [fieldQueries]="entityForm.get('wfsFieldQueries').value"
+              [queryConfigurationAvailable]="queryConfigurationAvailable"
+              (fieldQueriesChange)="entityForm.get('wfsFieldQueries').setValue($event); entityForm.markAsDirty()" />
+          </mat-card-content>
+        </mat-card>
+      </ng-template>
+    </mat-tab>
+  }
 </mat-tab-group>
 
 <ng-template #newParameterDialog>

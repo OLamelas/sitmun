@@ -4,14 +4,17 @@ export interface WfsAttributePolicy {
   editableAttributes: string[];
   hiddenAttributes?: string[];
   generatedAttributes?: string[];
+  /** Legacy exception data is kept untouched when editing a policy. */
+  serviceGeneratedExceptions?: unknown;
   obsoleteAttributes?: string[];
   obsoleteHiddenAttributes?: string[];
   obsoleteGeneratedAttributes?: string[];
+  obsoleteServiceGeneratedExceptions?: unknown;
 }
 
 export interface WfsAttributeSchema {
   featureType: string;
-  attributes: {name: string; namespace: string; type: string; geometry: boolean; generated: boolean; scalarType?: string}[];
+  attributes: {name: string; namespace: string; type: string; geometry: boolean; scalarType?: string}[];
 }
 
 export interface WfsPermissionRow {
@@ -21,7 +24,6 @@ export interface WfsPermissionRow {
   editable: boolean;
   visible: boolean;
   generated: boolean;
-  serviceGenerated: boolean;
 }
 
 export function isWfsIdentity(value: unknown): value is string {
@@ -33,7 +35,8 @@ export function isCompatibleWfsPolicy(raw: unknown, schema: WfsAttributeSchema):
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const policy = raw as Partial<WfsAttributePolicy>;
   const list = (value: unknown) => Array.isArray(value) && value.length <= 4096 && value.every(isWfsIdentity);
-  return (policy.version === 1 || policy.version === 2 && list(policy.hiddenAttributes) && list(policy.generatedAttributes)) && policy.featureType === schema.featureType
+  return (policy.version === 1 || policy.version === 2 && list(policy.hiddenAttributes) && list(policy.generatedAttributes))
+    && policy.featureType === schema.featureType
     && isWfsIdentity(policy.featureType) && Array.isArray(policy.editableAttributes)
     && policy.editableAttributes.length <= 4096 && policy.editableAttributes.every(isWfsIdentity)
     && [policy.obsoleteAttributes, ...(policy.version === 2 ? [policy.obsoleteHiddenAttributes, policy.obsoleteGeneratedAttributes] : [])]
@@ -48,9 +51,9 @@ export function wfsPermissionRows(raw: unknown, schema: WfsAttributeSchema): Wfs
   return schema.attributes.filter((field) => !field.geometry).map((field) => {
     const identity = `{${field.namespace}}${field.name}`;
     const visible = !hidden.has(identity);
-    const isGenerated = field.generated || generated.has(identity);
+    const isGenerated = generated.has(identity);
     return {identity, name: field.name, namespace: field.namespace, visible, generated: isGenerated,
-      serviceGenerated: field.generated, editable: visible && !isGenerated && selected.has(identity)};
+      editable: visible && !isGenerated && selected.has(identity)};
   });
 }
 
@@ -58,10 +61,8 @@ export function wfsPolicyFromRows(featureType: string, rows: readonly WfsPermiss
   const editableAttributes = rows.filter((row) => row.editable).map((row) => row.identity);
   const obsoleteAttributes = previous?.obsoleteAttributes?.filter((identity) => !editableAttributes.includes(identity));
   const hiddenAttributes = rows.filter((row) => !row.visible).map((row) => row.identity);
-  const generatedAttributes = rows.filter((row) => row.generated && (!row.serviceGenerated ||
-    previous?.version === 2 && previous.generatedAttributes?.includes(row.identity))).map((row) => row.identity);
-  const policy = {...previous, version: 2 as const, featureType, editableAttributes,
-    hiddenAttributes, generatedAttributes};
+  const generatedAttributes = rows.filter((row) => row.generated).map((row) => row.identity);
+  const policy = {...previous, version: 2 as const, featureType, editableAttributes, hiddenAttributes, generatedAttributes};
   if (obsoleteAttributes?.length) policy.obsoleteAttributes = obsoleteAttributes;
   else delete policy.obsoleteAttributes;
   for (const [key, active] of [['obsoleteHiddenAttributes', hiddenAttributes],

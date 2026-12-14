@@ -9,15 +9,15 @@ import {WfsQueryDialogComponent} from './wfs-query-dialog.component';
 
 const row = (identity: string, editable = true): WfsPermissionRow => {
   const separator = identity.indexOf('}');
-  return {
-    name: identity.slice(separator + 1), namespace: identity.slice(1, separator),
-    identity, visible: true, editable, generated: false, serviceGenerated: false
-  };
+  return {name: identity.slice(separator + 1), namespace: identity.slice(1, separator),
+    identity, visible: true, editable, generated: false};
 };
-
-const task: WfsQueryTask = {id: 5, name: 'Cens', scope: 'API', parameters: [{name: 'q', required: true, dataType: 'string'}]};
-const draft: WfsQueryBinding = {field: '{urn:a}name', queryTaskId: 5, inputs: [],
-  trigger: {mode: 'manual'}, result: {mode: 'show', itemsPath: ''}};
+const task: WfsQueryTask = {id: 5, name: 'Cens', scope: 'API',
+  parameters: [{name: 'q', required: true, dataType: 'string'}]};
+const draft: WfsQueryBinding = {id: 'binding-1', queryTaskId: 5, inputs: [{parameter: 'q', fromSearch: true}],
+  trigger: {mode: 'manual'}, result: {mode: 'select', itemsPath: 'result', labelPath: 'name', targets: [
+    {targetField: '{urn:a}name', valuePath: 'name'}
+  ]}};
 
 describe('WFS query behaviour dialog', () => {
   function create(data: unknown): {fixture: ComponentFixture<WfsQueryDialogComponent>, close: jest.Mock} {
@@ -32,142 +32,50 @@ describe('WFS query behaviour dialog', () => {
     return {fixture, close};
   }
 
-  const bindingData = (binding = draft, lockTask = true) => ({
-    kind: 'binding', row: row('{urn:a}name'), binding, lockTask, others: [],
-    fields: [row('{urn:a}name'), row('{urn:a}code')], tasks: [task], point: false
+  const bindingData = (binding = draft) => ({
+    kind: 'binding', binding, others: [],
+    fields: [row('{urn:a}name'), row('{urn:a}code')],
+    targets: [row('{urn:a}name'), row('{urn:a}code')], tasks: [task], point: false
   });
 
-  it('keeps the picker-chosen task fixed and editable nowhere else in the form', () => {
+  it('uses editable destination fields and never offers Show mode', () => {
     const {fixture} = create(bindingData());
-    const editor = fixture.debugElement.query(By.css('app-wfs-query-source-editor'));
-    expect(editor.queryAll(By.css('mat-select'))).toHaveLength(1); // only the parameter mapping
-    expect(editor.query(By.css('input[readonly]'))?.nativeElement.value).toContain('Cens (API)');
-    expect(editor.componentInstance.fixedTask).toEqual(task);
+    expect(fixture.nativeElement.textContent).not.toContain('wfsQuery.show');
+    expect(fixture.debugElement.queryAll(By.css('app-wfs-query-source-editor mat-select'))).toHaveLength(2);
   });
 
-  it('applies a fully mapped configuration for the pending assignment', () => {
-    const {fixture, close} = create(bindingData());
+  it('keeps edits local until apply and validates all configured destinations', () => {
+    const {fixture, close} = create(bindingData({...draft, result: {...draft.result, targets: []}}));
     const component = fixture.componentInstance;
-    expect(component.issue()).toBe('invalidInputs'); // required parameter unmapped
+    expect(component.issue()).toBe('invalidResult');
+    component.binding!.result.targets.push({targetField: '{urn:a}code', valuePath: 'code'});
+    expect(component.issue()).toBeUndefined();
     component.save();
-    expect(close).not.toHaveBeenCalled(); // applying an invalid configuration is refused
-    const select = fixture.nativeElement.querySelector('app-wfs-query-source-editor mat-select') as HTMLElement;
-    select.click();
-    fixture.detectChanges();
-    const option = Array.from(document.querySelectorAll<HTMLElement>('.mat-mdc-option'))
-      .find((item) => item.textContent?.includes('name (urn:a)'))!;
-    option.click();
-    const displayPaths = fixture.nativeElement.querySelector('input[placeholder="codi, adreca.nom"]') as HTMLInputElement;
-    displayPaths.value = 'codi';
-    displayPaths.dispatchEvent(new Event('input', {bubbles: true}));
-    fixture.detectChanges();
-    expect(component.issue()).toBeUndefined();
-    // `nativeElement` is untyped, so the element type has to be stated for Array.from.
-    const apply = Array.from((fixture.nativeElement as HTMLElement)
-      .querySelectorAll<HTMLButtonElement>('mat-dialog-actions button')).pop()!;
-    expect(apply.disabled).toBe(false);
-    apply.click();
-    expect(close).toHaveBeenCalledWith(expect.objectContaining({
-      binding: {...draft, inputs: [{parameter: 'q', fromField: '{urn:a}name'}],
-        result: {mode: 'show', itemsPath: '', displayPaths: ['codi']}}
-    }));
+    expect(close).toHaveBeenCalledWith({binding: expect.objectContaining({id: 'binding-1',
+      result: expect.objectContaining({targets: [{targetField: '{urn:a}code', valuePath: 'code'}]})})});
   });
 
-  it('allows SQL Fill only as a root-list query with a target and value path', () => {
-    const sqlTask: WfsQueryTask = {...task, scope: 'SQL'};
-    const binding: WfsQueryBinding = {
-      field: '{urn:a}name', queryTaskId: sqlTask.id,
-      inputs: [{parameter: 'q', fromField: '{urn:a}code'}],
-      trigger: {mode: 'manual'},
-      result: {mode: 'fill', itemsPath: '', valuePath: 'codi', targetField: '{urn:a}name'}
-    };
-    const {fixture} = create({...bindingData(binding), tasks: [sqlTask]});
-    expect(fixture.componentInstance.issue()).toBeUndefined();
-    expect(fixture.nativeElement.textContent).toContain('wfsQuery.uniqueSqlRow');
-  });
-
-  it.each([
-    ['debounce', 'invalidTrigger'],
-    ['onDependencyChange', 'invalidTrigger']
-  ] as const)('keeps trigger validations working for mode %s', (mode, issue) => {
-    const {fixture} = create(bindingData());
-    const component = fixture.componentInstance;
-    const editor = fixture.debugElement.query(By.css('app-wfs-query-source-editor')).componentInstance;
-    editor.setInput('q', '{urn:a}name');
-    component.displayPaths = 'codi';
-    component.setTrigger(component.binding!, mode);
-    expect(component.issue()).toBe(issue);
-    component.setTrigger(component.binding!, 'manual');
-    expect(component.issue()).toBeUndefined();
-  });
-
-  it('offers the stop-typing trigger only while an input uses search text', () => {
-    const binding = {...draft, inputs: [{parameter: 'q', fromField: '{urn:a}code'}]};
+  it('requires one destination per editable field and rejects duplicates', () => {
+    const binding = {...draft, result: {...draft.result, targets: [
+      {targetField: '{urn:a}code', valuePath: 'code'}, {targetField: '{urn:a}code', valuePath: 'label'}
+    ]}};
     const {fixture} = create(bindingData(binding));
-    const component = fixture.componentInstance;
-    expect(component.triggers).not.toContain('debounce');
-    const editor = fixture.debugElement.query(By.css('app-wfs-query-source-editor')).componentInstance;
-    editor.setInput('q', 'search');
-    fixture.detectChanges();
-    expect(component.triggers).toContain('debounce');
+    expect(fixture.componentInstance.issue()).toBe('invalidResult');
   });
 
-  it('lets the same dialog change tasks, retains only compatible mappings and downgrades unsupported Fill', () => {
-    const binding: WfsQueryBinding = {...draft, inputs: [{parameter: 'q', fromSearch: true}],
-      trigger: {mode: 'debounce', minLength: 3, delayMs: 400},
-      result: {mode: 'fill', itemsPath: '', valuePath: 'code', targetField: '{urn:a}name'}};
-    const tasks: WfsQueryTask[] = [task,
-      {id: 6, name: 'Cens2', scope: 'API', parameters: [{name: 'q', required: true, dataType: 'string'}]},
-      {id: 7, name: 'Cens3', scope: 'unsupported' as unknown as WfsQueryTask['scope'],
-        parameters: [{name: 'q', required: true, dataType: 'integer'}]}];
-    const {fixture} = create({...bindingData(binding, false), tasks});
-    const component = fixture.componentInstance;
-    const editor = fixture.debugElement.query(By.css('app-wfs-query-source-editor')).componentInstance;
-    editor.setTask(6);
-    component.sourceChanged(component.binding!);
-    expect(component.binding?.inputs).toEqual([{parameter: 'q', fromSearch: true}]);
-    expect(component.binding?.trigger.mode).toBe('debounce');
-    editor.setInput('q', 'search');
-    component.sourceChanged(component.binding!);
-    editor.setInput('q', '{urn:a}code');
-    component.sourceChanged(component.binding!);
-    expect(component.binding?.trigger.mode).toBe('manual');
-    expect(component.triggers).not.toContain('debounce');
-    expect(component.notice).toBe('debounceManual');
-    editor.setTask(7);
-    component.sourceChanged(component.binding!);
-    expect(component.binding?.inputs).toEqual([]);
-    expect(component.binding?.result.mode).toBe('show');
-    expect(component.notice).toBe('fillChanged');
-  });
-
-  it('rejects a second writer to the same destination field', () => {
-    const select: WfsQueryBinding = {...draft,
-      inputs: [{parameter: 'q', fromField: '{urn:a}code'}],
-      result: {mode: 'select', itemsPath: '', valuePath: 'codi', labelPath: 'nom', targetField: '{urn:a}code'}};
-    const other: WfsQueryBinding = {...select, field: '{urn:a}name',
-      inputs: [{parameter: 'q', fromField: '{urn:a}name'}]};
-    const {fixture} = create({...bindingData(select), others: [other]});
-    expect(fixture.componentInstance.issue()).toBe('conflict');
+  it('cancel closes without returning a binding update', () => {
+    const {fixture, close} = create(bindingData());
+    fixture.nativeElement.querySelector('button[mat-dialog-close]').click();
+    expect(close).not.toHaveBeenCalledWith(expect.objectContaining({binding: expect.anything()}));
   });
 
   const source = () => ({label: '', queryTaskId: 0, inputs: [], itemsPath: '', keyPath: '', columns: [{label: '', path: ''}]});
-
-  it('requires both comparison sources before applying the panel', () => {
-    const {fixture} = create({kind: 'panel', fields: [row('{urn:a}name')], tasks: [task], point: false, writeTasks: []});
-    const component = fixture.componentInstance;
-    expect(component.issue()).toBe('invalidPanel');
-    expect(fixture.nativeElement.querySelector('mat-dialog-actions [disabled]')).not.toBeNull(); // apply disabled
-    expect(fixture.debugElement.queryAll(By.css('app-wfs-query-source-editor mat-select'))).toHaveLength(2); // sources selectable
-  });
-
-  it('never offers removal for row bindings', () => {
-    expect(create(bindingData()).fixture.nativeElement.textContent).not.toContain('wfsQuery.remove');
-  });
-
-  it('offers removal for an existing comparison panel', () => {
-    const panel = {title: 'Comparison', left: source(), right: source()};
-    expect(create({kind: 'panel', panel, fields: [], tasks: [], point: false, writeTasks: []})
-      .fixture.nativeElement.textContent).toContain('wfsQuery.remove');
+  it('keeps comparison-panel configuration separate from query bindings', () => {
+    const panel = {title: 'Compare', left: source(), right: source()};
+    const {fixture} = create({kind: 'panel', panel, fields: [row('{urn:a}name')],
+      targets: [row('{urn:a}name')], tasks: [task], point: false, writeTasks: []});
+    expect(fixture.componentInstance.binding).toBeUndefined();
+    expect(fixture.componentInstance.panel?.title).toBe('Compare');
+    expect(fixture.nativeElement.textContent).toContain('wfsQuery.panel');
   });
 });

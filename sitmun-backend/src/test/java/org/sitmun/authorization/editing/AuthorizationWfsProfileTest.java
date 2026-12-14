@@ -157,7 +157,7 @@ class AuthorizationWfsProfileTest {
     when(services.findById(5)).thenReturn(Optional.of(service));
     when(users.findByUsername("alice")).thenReturn(Optional.of(User.builder().username("alice").build()));
     when(applications.existsById(1)).thenReturn(true);
-    when(territories.existsById(2)).thenReturn(true);
+    when(territories.existsByIdAndBlockedFalse(2)).thenReturn(true);
     doReturn(List.of(candidate)).when(authorization).findTasksByUserApplicationAndTerritory("alice", 1, 2);
     var validator = new ServiceResourceAccessValidator(services, users, applications, territories, cartographies,
         mock(CartographyServiceParameterRepository.class), roles, authorization, editing);

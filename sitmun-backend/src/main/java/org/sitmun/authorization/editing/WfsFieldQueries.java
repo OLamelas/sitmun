@@ -11,7 +11,7 @@ public record WfsFieldQueries(
   public static final String KEY = "wfsFieldQueries";
 
   @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record Binding(String field, int queryTaskId, List<Input> inputs, Trigger trigger, Result result) {}
+  public record Binding(String id, int queryTaskId, List<Input> inputs, Trigger trigger, Result result) {}
 
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Input(String parameter, String fromField, Boolean fromSearch, String coordinate, String crs) {}
@@ -21,8 +21,15 @@ public record WfsFieldQueries(
       Integer minLength, Integer delayMs) {}
 
   @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record Result(String mode, String itemsPath, String valuePath, String labelPath,
-      String targetField, List<String> displayPaths) {}
+  public record Result(String mode, String itemsPath, String labelPath, List<Target> targets,
+      String geometryPath, String geometryCrs) {
+    public Result(String mode, String itemsPath, String labelPath, List<Target> targets) {
+      this(mode, itemsPath, labelPath, targets, null, null);
+    }
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Target(String targetField, String valuePath) {}
 
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Panel(String title, Source left, Source right, List<Action> actions) {

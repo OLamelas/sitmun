@@ -16,23 +16,39 @@ final class WfsQueryDependencies {
 
   /** A topological pass excludes cycles, conflicts, and all bindings downstream of either. */
   static List<Binding> active(Collection<Binding> candidates) {
-    var unique = new LinkedHashSet<>(candidates);
-    Map<String, List<Binding>> rows = new HashMap<>();
+    Map<Binding, Binding> equivalent = new java.util.LinkedHashMap<>();
+    for (Binding binding : candidates) {
+      equivalent.putIfAbsent(withoutId(binding), binding);
+    }
+    var unique = new LinkedHashSet<>(equivalent.values());
     Map<String, List<Binding>> writers = new HashMap<>();
     for (Binding binding : unique) {
-      rows.computeIfAbsent(binding.field(), key -> new ArrayList<>()).add(binding);
-      String target = binding.result().targetField();
-      if (target != null) writers.computeIfAbsent(target, key -> new ArrayList<>()).add(binding);
+      for (var target : binding.result().targets()) {
+        if (target.targetField() != null) writers.computeIfAbsent(target.targetField(), key -> new ArrayList<>()).add(binding);
+      }
     }
 
     Set<Binding> active = new HashSet<>();
     var pending = new LinkedHashSet<>(unique);
-    pending.removeIf(binding -> rows.get(binding.field()).size() > 1
-        || writers.getOrDefault(binding.result().targetField(), List.of()).size() > 1);
+    pending.removeIf(binding -> binding.result().targets().stream().anyMatch(target ->
+        writers.getOrDefault(target.targetField(), List.of()).size() > 1));
     while (pending.removeIf(binding -> activate(binding, writers, active))) {
       // Each pass visits bindings whose writers were activated by predecessors.
     }
     return unique.stream().filter(active::contains).toList();
+  }
+
+  static long uniqueCount(Collection<Binding> bindings) {
+    return bindings.stream().map(WfsQueryDependencies::withoutId).distinct().count();
+  }
+
+  static boolean containsBehavior(Binding binding, Collection<Binding> values) {
+    var behavior = withoutId(binding);
+    return values.stream().anyMatch(value -> behavior.equals(withoutId(value)));
+  }
+
+  private static Binding withoutId(Binding binding) {
+    return new Binding("", binding.queryTaskId(), binding.inputs(), binding.trigger(), binding.result());
   }
 
   private static boolean activate(Binding binding, Map<String, List<Binding>> writers, Set<Binding> active) {

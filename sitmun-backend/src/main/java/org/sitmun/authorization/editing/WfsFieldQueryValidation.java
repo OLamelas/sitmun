@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import org.sitmun.authorization.editing.WfsFieldQueries.*;
@@ -22,12 +24,72 @@ public class WfsFieldQueryValidation {
   private static final Set<String> UNSAFE_KEYS = Set.of("__proto__", "prototype", "constructor");
 
   public WfsFieldQueries read(Object raw) {
+    return read(raw, 0);
+  }
+
+  public boolean isVersionTwo(Object raw) {
+    if (raw == null) return false;
+    var values = MAPPER.convertValue(raw, Map.class);
+    return values.get("version") instanceof Number number && number.intValue() == 2;
+  }
+
+  /** Shared v1-to-v2 conversion used by profile reads and the Liquibase data migration. */
+  public WfsFieldQueries convertLegacy(Object raw, Integer editingTaskId) {
+    @SuppressWarnings("unchecked")
+    var values = MAPPER.convertValue(raw, Map.class);
+    require(values.get("version") instanceof Number number && number.intValue() == 1,
+        "Expected WFS query configuration version 1");
+    var legacy = MAPPER.convertValue(raw, LegacyQueries.class);
+    require(legacy.bindings() != null, "Missing legacy WFS query bindings");
+    for (var binding : legacy.bindings()) {
+      require(binding != null && text(binding.field()) && binding.queryTaskId() > 0
+          && binding.inputs() != null && binding.trigger() != null && binding.result() != null
+          && binding.result().mode() != null
+          && Set.of("show", "select", "fill").contains(binding.result().mode())
+          && path(binding.result().itemsPath(), true),
+          "Invalid legacy WFS query binding");
+      if (!"show".equals(binding.result().mode())) {
+        require(text(binding.result().targetField()) && path(binding.result().valuePath(), false)
+            && ("fill".equals(binding.result().mode()) || path(binding.result().labelPath(), false)),
+            "Invalid legacy WFS query destination");
+      }
+    }
+    var bindings = (legacy.bindings() == null ? List.<LegacyBinding>of() : legacy.bindings()).stream()
+        .filter(binding -> binding != null && binding.result() != null
+            && ("select".equals(binding.result().mode()) || "fill".equals(binding.result().mode())))
+        .map(binding -> new Binding(legacyId(editingTaskId, binding.field()), binding.queryTaskId(), binding.inputs(),
+            binding.trigger(), new Result(binding.result().mode(), binding.result().itemsPath(),
+                "select".equals(binding.result().mode()) ? binding.result().labelPath() : null,
+                List.of(new Target(binding.result().targetField(), binding.result().valuePath())))))
+        .toList();
+    return new WfsFieldQueries(2, legacy.cartographyId(), legacy.featureType(), bindings, legacy.panel());
+  }
+
+  public WfsFieldQueries read(Object raw, Integer editingTaskId) {
     if (raw == null) return null;
-    var config = MAPPER.convertValue(raw, WfsFieldQueries.class);
-    require(config.version() == 1 && config.cartographyId() > 0 && text(config.featureType())
+    @SuppressWarnings("unchecked")
+    var values = MAPPER.convertValue(raw, Map.class);
+    int version = values.get("version") instanceof Number number ? number.intValue() : 0;
+    WfsFieldQueries config;
+    if (version == 1) {
+      config = convertLegacy(raw, editingTaskId);
+    } else {
+      config = MAPPER.convertValue(raw, WfsFieldQueries.class);
+    }
+    require(config.version() == 2 && config.cartographyId() > 0 && text(config.featureType())
         && config.bindings() != null && config.bindings().size() <= 128, "Invalid WFS query configuration");
     return config;
   }
+
+  private static String legacyId(Integer editingTaskId, String key) {
+    return UUID.nameUUIDFromBytes((editingTaskId + ":" + key).getBytes(StandardCharsets.UTF_8)).toString();
+  }
+
+  private record LegacyQueries(int version, int cartographyId, String featureType,
+      List<LegacyBinding> bindings, Panel panel) {}
+  private record LegacyBinding(String field, int queryTaskId, List<Input> inputs, Trigger trigger, LegacyResult result) {}
+  private record LegacyResult(String mode, String itemsPath, String valuePath, String labelPath,
+      String targetField, List<String> displayPaths) {}
 
   public boolean compatible(WfsFieldQueries config, Integer cartographyId, WfsAttributeSchema schema) {
     return config != null && Objects.equals(cartographyId, config.cartographyId())
@@ -35,15 +97,17 @@ public class WfsFieldQueryValidation {
   }
 
   public void dependencies(List<Binding> bindings) {
-    require(bindings.stream().allMatch(binding -> binding != null && binding.result() != null && binding.inputs() != null)
-        && WfsQueryDependencies.active(bindings).size() == bindings.size(),
-        "Query bindings cannot share a row or destination or form a dependency cycle");
+    require(bindings.stream().allMatch(binding -> binding != null && text(binding.id()) && binding.result() != null
+        && binding.result().targets() != null && binding.result().targets().stream().noneMatch(Objects::isNull)
+        && binding.inputs() != null)
+        && bindings.stream().map(Binding::id).distinct().count() == bindings.size()
+        && WfsQueryDependencies.active(bindings).size() == WfsQueryDependencies.uniqueCount(bindings),
+        "Query binding identifiers and destinations must be unique and dependency cycles are not allowed");
   }
 
   public void binding(Binding binding, WfsAttributeSchema schema, WfsAttributePolicy policy,
       IntFunction<Query> queries) {
-    require(binding != null, "Missing field binding");
-    require(field(schema, policy, binding.field()), "The query row must be a verified visible scalar field");
+    require(binding != null && text(binding.id()), "Missing query binding identifier");
     var query = queries.apply(binding.queryTaskId());
     inputs(binding.inputs(), schema, policy, query, true);
     trigger(binding);
@@ -136,20 +200,22 @@ public class WfsFieldQueryValidation {
   private static void result(Result result, WfsAttributeSchema schema, WfsAttributePolicy policy, Query query) {
     require(result != null && result.mode() != null && itemsPath(result.itemsPath(), query), "Invalid query result path");
     switch (result.mode()) {
-      case "show" -> require(result.targetField() == null && result.displayPaths() != null
-          && !result.displayPaths().isEmpty() && result.displayPaths().size() <= 12
-          && result.displayPaths().stream().allMatch(p -> path(p, false)), "Choose the result fields to show");
-      case "select", "fill" -> {
-        require(field(schema, policy, result.targetField()) && policy != null
-            && policy.editableAttributes().contains(result.targetField())
-            && !policy.generatedAttributes().contains(result.targetField())
-            && schema.attributes().stream().noneMatch(a -> a.expandedName().equals(result.targetField()) && a.generated()),
-            "The destination must be verified, editable and not generated");
-        require(path(result.valuePath(), false), "Choose a result value path");
+      case "select", "map", "fill" -> {
+        require(result.targets() != null && !result.targets().isEmpty() && result.targets().size() <= 32
+            && result.targets().stream().allMatch(target -> target != null && field(schema, policy, target.targetField())
+                && policy != null && policy.editableAttributes().contains(target.targetField())
+                && !policy.generatedAttributes().contains(target.targetField()) && path(target.valuePath(), false))
+            && result.targets().stream().map(Target::targetField).distinct().count() == result.targets().size(),
+            "Every destination must be verified, visible, editable, scalar and not generated");
         require("select".equals(result.mode())
-                ? path(result.labelPath(), false)
-                : Set.of("SQL", "API").contains(query.scope()),
-            "Fill requires a complete unique SQL row or an explicit single-object API result");
+                ? path(result.labelPath(), false) && result.geometryPath() == null && result.geometryCrs() == null
+                : "map".equals(result.mode())
+                    ? (result.labelPath() == null || path(result.labelPath(), false))
+                        && path(result.geometryPath(), false)
+                        && (result.geometryCrs() == null || result.geometryCrs().matches("EPSG:[1-9][0-9]{0,6}"))
+                    : result.labelPath() == null && result.geometryPath() == null && result.geometryCrs() == null
+                        && Set.of("SQL", "API").contains(query.scope()),
+            "Invalid result mode configuration");
       }
       default -> throw new IllegalArgumentException("Unknown query result mode");
     }

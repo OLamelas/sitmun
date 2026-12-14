@@ -39,8 +39,11 @@ class WfsFieldQueryTaskValidator implements TaskValidator {
     try {
       var persisted = persisted(task.getId());
       if (Objects.equals(persisted.raw(), raw)) return;
-      var config = validation.read(raw);
-      if (isRemoval(config, persisted.raw())) return;
+      if (!validation.isVersionTwo(raw)) {
+        throw new IllegalArgumentException("New WFS query configurations must use version 2");
+      }
+      var config = validation.read(raw, task.getId());
+      if (isRemoval(config, persisted.raw(), task.getId())) return;
       validateChanges(task, config, persisted);
     } catch (Exception failure) {
       var errors = init(task);
@@ -58,7 +61,7 @@ class WfsFieldQueryTaskValidator implements TaskValidator {
     if (!validation.compatible(config, persisted.cartography(), schema)) {
       throw new IllegalArgumentException("The WFS query configuration belongs to a different cartography or feature type");
     }
-    var before = previousConfig(persisted.raw());
+    var before = previousConfig(persisted.raw(), task.getId());
     if (!validation.compatible(before, persisted.cartography(), schema)) before = null;
     var previousBindings = before == null ? List.<WfsFieldQueries.Binding>of() : before.bindings();
     var policy = WfsAttributePolicy.effective(task.getCartography(), List.of(task), schema);
@@ -86,8 +89,8 @@ class WfsFieldQueryTaskValidator implements TaskValidator {
     }
   }
 
-  private boolean isRemoval(WfsFieldQueries config, Object rawBefore) {
-    var before = previousConfig(rawBefore);
+  private boolean isRemoval(WfsFieldQueries config, Object rawBefore, Integer editingTaskId) {
+    var before = previousConfig(rawBefore, editingTaskId);
     return before != null && before.cartographyId() == config.cartographyId()
         && before.featureType().equals(config.featureType())
         && new java.util.HashSet<>(config.bindings()).size() == config.bindings().size()
@@ -95,9 +98,9 @@ class WfsFieldQueryTaskValidator implements TaskValidator {
         && (config.panel() == null || Objects.equals(before.panel(), config.panel()));
   }
 
-  private WfsFieldQueries previousConfig(Object raw) {
+  private WfsFieldQueries previousConfig(Object raw, Integer editingTaskId) {
     try {
-      return validation.read(raw);
+      return validation.read(raw, editingTaskId);
     } catch (RuntimeException invalid) {
       return null;
     }

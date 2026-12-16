@@ -43,6 +43,7 @@ class RequestConfigurationServiceTest {
 
   @Mock private RestTemplate restTemplate;
   @Mock private RequestExecutorService requestExecutorService;
+  @Mock private ApiXmlResponseConverter wfsApiResponseConverter;
   @Spy private ObjectMapper objectMapper = new ObjectMapper();
 
   @InjectMocks private RequestConfigurationService requestConfigurationService;
@@ -468,6 +469,43 @@ class RequestConfigurationServiceTest {
     assertThat(problemDetail.getDetail()).isEqualTo("Backend configuration request failed");
     assertThat(problemDetail.getInstance()).isEqualTo("/proxy");
     assertThat(problemDetail.getProperties()).containsEntry("origin", "backend-config");
+  }
+
+  @Test
+  @DisplayName("Should convert XML WFS API reads to JSON before forwarding")
+  void shouldConvertXmlWfsApiReadsToJson() {
+    // Given
+    WmsPayloadDto payload =
+        WmsPayloadDto.builder()
+            .method("GET")
+            .parameters(new HashMap<>())
+            .uri(
+                "https://www.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCallejero.asmx/Consulta_DNPRC")
+            .build();
+    ConfigProxyDto configProxyDto =
+        ConfigProxyDto.builder()
+            .type("API")
+            .exp(System.currentTimeMillis() + 3600000)
+            .payload(payload)
+            .build();
+    byte[] xml =
+        "<Consulta><bico><bi><id>1</id></bi></bico></Consulta>".getBytes(StandardCharsets.UTF_8);
+    byte[] json = "{\"bico\":{\"bi\":{\"id\":\"1\"}}}".getBytes(StandardCharsets.UTF_8);
+
+    when(restTemplate.exchange(
+            eq(CONFIG_URL), eq(HttpMethod.POST), any(HttpEntity.class), eq(ConfigProxyDto.class)))
+        .thenReturn(ResponseEntity.ok(configProxyDto));
+    when(requestExecutorService.executeRequest(TEST_URL, payload, true))
+        .thenReturn(ResponseEntity.ok(xml));
+    when(wfsApiResponseConverter.toJson(xml)).thenReturn(json);
+
+    // When
+    ResponseEntity<?> result =
+        requestConfigurationService.doRequest(
+            1, 2, "WFS-API", 3, "token", Map.of(), TEST_URL, null);
+
+    // Then
+    assertThat(result.getBody()).isEqualTo(json);
   }
 
   private ConfigProxyDto createValidConfigProxyDto() {

@@ -2,14 +2,17 @@ import {provideHttpClient} from '@angular/common/http';
 import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {MatDialog} from '@angular/material/dialog';
+
 import {provideTranslateService} from '@ngx-translate/core';
 import {Subject, of, throwError} from 'rxjs';
+
 import {CartographyService} from '@app/domain';
 import {TaskPropertiesContract} from '@app/domain/task/models/task-properties';
 import {WfsAttributeSchema} from '@app/domain/task/models/wfs-attribute-policy';
+
 import {WfsAttributePermissionsComponent, WfsPermissionHeaderComponent, WfsQueryCellComponent} from './wfs-attribute-permissions.component';
-import {WfsQueryDialogComponent} from './wfs-query-dialog.component';
 import {usePermissionGridFixture} from './wfs-permissions-grid.fixture';
+import {WfsQueryDialogComponent} from './wfs-query-dialog.component';
 
 describe('WFS attribute permission configuration', () => {
   let fixture: ComponentFixture<WfsAttributePermissionsComponent>;
@@ -558,6 +561,24 @@ describe('WFS attribute permission configuration', () => {
       pending.mockClear();
       fixture.componentInstance.stopPending(namedRow('name'));
       expect(pending).not.toHaveBeenCalled();
+    });
+
+    const panel = (title: string, actionTaskId?: number) => ({
+      title,
+      left: {label: 'Source', queryTaskId: 5, inputs: [], itemsPath: 'items', keyPath: 'id',
+        columns: [{label: 'ID', path: 'id'}]},
+      right: {label: 'Source', queryTaskId: 5, inputs: [], itemsPath: 'items', keyPath: 'id',
+        columns: [{label: 'ID', path: 'id'}]},
+      ...(actionTaskId ? {actions: [{label: 'Apply', taskId: actionTaskId, source: 'left', maxItems: 1,
+        parameters: {id: 'id'}, reconciliation: {label: 'Check', queryTaskId: 5, inputs: [], itemsPath: '',
+          keyPath: 'id', columns: [{label: 'ID', path: 'id'}]}, checks: {id: 'id'}}]} : {})});
+
+    it('reports a conflict when two panels reuse the same write action task', async () => {
+      await configureQueriesAvailable();
+      fixture.componentRef.setInput('fieldQueries', {...savedConfig,
+        panels: [panel('First', 9), panel('Second', 9)]});
+      fixture.detectChanges();
+      expect(fixture.componentInstance.queryWarning).toBe('conflict');
     });
   });
 });

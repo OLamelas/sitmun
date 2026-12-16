@@ -4,8 +4,11 @@ import {MatFormFieldModule} from '@angular/material/form-field';
 import {MatInputModule} from '@angular/material/input';
 import {MatSelectModule} from '@angular/material/select';
 import {NoopAnimationsModule} from '@angular/platform-browser/animations';
+
 import {provideTranslateService} from '@ngx-translate/core';
-import {WfsQueryAction, WfsQueryTask, WfsWriteTask} from '@app/domain/task/models/wfs-field-queries';
+
+import {WfsQueryAction, WfsQueryPanel, WfsQueryTask, WfsWriteTask} from '@app/domain/task/models/wfs-field-queries';
+
 import {WfsQueryActionEditorComponent} from './wfs-query-action-editor.component';
 
 describe('WFS query write action editor', () => {
@@ -55,7 +58,33 @@ describe('WFS query write action editor', () => {
     expect(component.task).toBeUndefined();
     // Switching the write task drops its lookup and its parameters but never the reconciliation
     // source: read task 5 is still SQL, so the blank root path stays fixed and read-only.
-    expect(component.action.reconciliation.queryTaskId).toBe(5);
+    expect(component.action.reconciliation?.queryTaskId).toBe(5);
     expect(component.sqlReconciliation).toBe(true);
+  });
+
+  it('offers the configured panel columns and keys instead of free-text paths', () => {
+    const fixture = create();
+    const component = fixture.componentInstance;
+    const source = (label: string, paths: {label: string; path: string}[]): WfsQueryPanel['left'] =>
+      ({label, queryTaskId: 5, inputs: [], itemsPath: '', keyPath: 'gid', columns: paths});
+    fixture.componentInstance.panel = {title: 'Comparison',
+      left: source('Cens', [{label: 'Reference', path: 'referencia'}]),
+      right: source('DB', [{label: 'Reference', path: 'referencia'}, {label: 'Status', path: 'estado'}])};
+    component.action.reconciliation!.columns = [{label: 'Reference', path: 'referencia'},
+      {label: 'Status', path: 'estado'}];
+    fixture.detectChanges();
+
+    expect(component.originPaths.map((option) => option.path)).toEqual(['gid', 'referencia']);
+    expect(component.savedPaths.map((option) => option.path)).toEqual(['gid', 'referencia', 'estado']);
+    expect(component.currentPath('manual.path', component.originPaths)).toBe('manual.path');
+    expect(component.currentPath('gid', component.originPaths)).toBeUndefined();
+
+    component.setParameter('ref', 'referencia');
+    expect(component.action.parameters).toEqual({ref: 'referencia'});
+    component.setCheck(0, 'saved', 'referencia');
+    expect(component.action.checks).toEqual({referencia: 'gid'});
+    component.action.source = 'right';
+    expect(component.originPaths.map((option) => option.path)).toEqual(['gid', 'referencia', 'estado']);
+    expect(component.savedPaths.map((option) => option.path)).toEqual(['gid', 'referencia', 'estado']);
   });
 });

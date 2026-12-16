@@ -280,6 +280,22 @@
       </mat-card-content>
     </mat-card>
   </mat-tab>
+  @if (isCartographyEditionScope()) {
+    <mat-tab label="{{ 'entity.task.edition.auxiliaryPanels' | translate }}">
+      <mat-card appearance="outlined" class="sitmun-mat-card-margin">
+        <mat-card-content>
+          @if (dataLoaded) {
+            <app-wfs-query-panels
+              [cartographyId]="entityForm.get('cartographyId').value"
+              [policy]="entityForm.get('wfsAttributePolicy').value"
+              [fieldQueries]="entityForm.get('wfsFieldQueries').value"
+              [queryConfigurationAvailable]="queryConfigurationAvailable"
+              (fieldQueriesChange)="entityForm.get('wfsFieldQueries').setValue($event); entityForm.markAsDirty()" />
+          }
+        </mat-card-content>
+      </mat-card>
+    </mat-tab>
+  }
 </mat-tab-group>
 
 <ng-template #newParameterDialog>

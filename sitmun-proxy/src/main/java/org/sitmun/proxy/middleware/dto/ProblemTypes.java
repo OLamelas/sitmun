@@ -32,5 +32,9 @@ public final class ProblemTypes {
   public static final String PROXY_UPSTREAM_AUTHORIZATION_ERROR =
       BASE_URI + "proxy-upstream-auth-error";
 
+  /** Upstream API response could not be converted. HTTP 502. */
+  public static final String PROXY_INVALID_UPSTREAM_RESPONSE =
+      BASE_URI + "proxy-invalid-upstream-response";
+
   private ProblemTypes() {}
 }

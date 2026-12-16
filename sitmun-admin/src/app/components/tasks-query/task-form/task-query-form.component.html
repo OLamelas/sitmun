@@ -134,7 +134,6 @@
               <div>
                 <mat-checkbox formControlName="wfsWriteEnabled">{{ 'wfsQuery.writeTask' | translate }}</mat-checkbox>
                 @if (entityForm.get('wfsWriteEnabled').value) { <p>{{ 'wfsQuery.writeTaskHelp' | translate }}</p> }
-                @if (connectionMustBeSaved()) { <p role="status">{{ 'wfsQuery.saveConnectionFirst' | translate }}</p> }
                 <button
                   mat-raised-button
                   color="primary"
@@ -155,7 +154,7 @@
                   {{ 'entity.task.query.test' | translate }}
                 </button>
               </div>
-              @if (sqlTestNeedsSave()) {
+              @if (!entityForm.get('wfsWriteEnabled').value && sqlTestNeedsSave()) {
                 <p class="sql-problems" data-testid="sql-test-save-first">{{ 'entity.task.query.testNeedsSave' | translate }}</p>
               }
               @if (sqlProblems.length > 0) {
@@ -171,9 +170,6 @@
           </mat-card>
         }
         @if (isWebApiQueryScope()) {
-          <p>
-            <mat-checkbox formControlName="wfsReadOnly">{{ 'wfsQuery.readOnlyApi' | translate }}</mat-checkbox>
-          </p>
           <mat-card class="sitmun-mat-card-margin" appearance="outlined"
             >
             <mat-card-content>

@@ -48,6 +48,7 @@ hibernate-validator = { module = "org.hibernate.validator:hibernate-validator" }
 slf4j-api = { module = "org.slf4j:slf4j-api" }
 jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations" }
 jackson-databind = { module = "tools.jackson.core:jackson-databind" }
+jackson-dataformat-xml = { module = "tools.jackson.dataformat:jackson-dataformat-xml" }
 jakarta-validation-api = { module = "jakarta.validation:jakarta.validation-api" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 okhttp-bom = { module = "com.squareup.okhttp3:okhttp-bom", version.ref = "okhttp" }

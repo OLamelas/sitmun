@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.sitmun.authorization.editing.WfsFieldQueries.*;
 import org.sitmun.authorization.editing.WfsQueryTaskContract.Query;
 import org.springframework.stereotype.Component;
@@ -25,7 +26,8 @@ public class WfsFieldQueryValidation {
     if (raw == null) return null;
     var config = MAPPER.convertValue(raw, WfsFieldQueries.class);
     require(config.version() == 1 && config.cartographyId() > 0 && text(config.featureType())
-        && config.bindings() != null && config.bindings().size() <= 128, "Invalid WFS query configuration");
+        && config.bindings() != null && config.bindings().size() <= 128
+        && (config.panels() == null || config.panels().size() <= 16), "Invalid WFS query configuration");
     return config;
   }
 
@@ -51,12 +53,13 @@ public class WfsFieldQueryValidation {
   }
 
   public void panel(Panel panel, WfsAttributeSchema schema, WfsAttributePolicy policy, IntFunction<Query> queries) {
-    require(text(panel.title()), "The comparison panel requires a title");
+    require(panel != null && text(panel.title()), "The comparison panel requires a title");
     source(panel.left(), schema, policy, queries);
     source(panel.right(), schema, policy, queries);
+    panelTrigger(panel);
   }
 
-  public void action(Action action, WfsAttributeSchema schema, WfsAttributePolicy policy, IntFunction<Query> queries,
+  public void action(Panel panel, Action action, WfsAttributeSchema schema, WfsAttributePolicy policy, IntFunction<Query> queries,
       IntFunction<WfsActionTaskContract.ActionTask> actions) {
     require(action != null && text(action.label()) && action.source() != null
         && Set.of("left", "right").contains(action.source()) && bounded(action.maxItems(), 1, 100),
@@ -64,22 +67,53 @@ public class WfsFieldQueryValidation {
     var task = actions.apply(action.taskId());
     require(task != null && action.parameters() != null && !action.parameters().isEmpty()
         && action.parameters().entrySet().stream().allMatch(entry ->
-            task.parameters().stream().anyMatch(p -> p.name().equals(entry.getKey())) && path(entry.getValue(), false))
+            task.parameters().stream().anyMatch(p -> p.name().equals(entry.getKey())) && keyPath(entry.getValue()))
         && task.parameters().stream().allMatch(p -> !p.required() || action.parameters().containsKey(p.name())),
         "Map every required batch parameter to a source column");
+    if (action.reconciliation() == null) {
+      require(action.checks() == null || action.checks().isEmpty(), "Reconciliation checks require a source");
+      return;
+    }
     source(action.reconciliation(), schema, policy, queries);
+    completeSource(action.reconciliation(), queries);
     require(action.checks() != null && !action.checks().isEmpty() && action.checks().size() <= 32
-        && action.checks().entrySet().stream().allMatch(entry -> path(entry.getKey(), false) && path(entry.getValue(), false)),
+        && action.checks().entrySet().stream().allMatch(entry -> keyPath(entry.getKey()) && keyPath(entry.getValue())),
         "Configure reconciliation comparisons");
   }
 
+  private static void completeSource(Source source, IntFunction<Query> queries) {
+    Query query = queries.apply(source.queryTaskId());
+    require(query != null && ("SQL".equals(query.scope()) || path(source.countPath(), false)),
+        "API sources used in batch actions require a total row count path");
+  }
+
+  private static void panelTrigger(Panel panel) {
+    Trigger trigger = panel.trigger() == null
+        ? new Trigger("manual", null, null, null, null) : panel.trigger();
+    require(trigger.mode() != null, "Choose a panel trigger");
+    List<String> watch = trigger.watchFields() == null ? List.of() : trigger.watchFields();
+    boolean geometry = Boolean.TRUE.equals(trigger.watchGeometry());
+    List<Input> inputs = Stream.of(panel.left(), panel.right())
+        .flatMap(source -> source.inputs().stream()).toList();
+    switch (trigger.mode()) {
+      case "manual", "onOpen" -> require(watch.isEmpty() && !geometry, "Invalid panel trigger dependencies");
+      case "onDependencyChange" -> require((!watch.isEmpty() || geometry)
+          && watch.stream().allMatch(field -> field != null
+              && inputs.stream().anyMatch(input -> field.equals(input.fromField())))
+          && (!geometry || inputs.stream().anyMatch(input -> input.coordinate() != null)),
+          "Watch at least one panel input or the point geometry");
+      default -> throw new IllegalArgumentException("Unknown panel trigger");
+    }
+  }
+
   private void source(Source source, WfsAttributeSchema schema, WfsAttributePolicy policy, IntFunction<Query> queries) {
-    require(source != null && text(source.label()) && path(source.keyPath(), false), "Invalid comparison source");
+    require(source != null && text(source.label()) && keyPath(source.keyPath()), "Invalid comparison source");
     var query = queries.apply(source.queryTaskId());
     inputs(source.inputs(), schema, policy, query, false);
     require(itemsPath(source.itemsPath(), query), "Invalid comparison list path");
+    require(source.countPath() == null || path(source.countPath(), false), "Invalid comparison count path");
     require(source.columns() != null && !source.columns().isEmpty() && source.columns().size() <= 12
-        && source.columns().stream().allMatch(c -> c != null && text(c.label()) && path(c.path(), false)),
+        && source.columns().stream().allMatch(c -> c != null && text(c.label()) && keyPath(c.path())),
         "Invalid comparison columns");
   }
 
@@ -168,9 +202,33 @@ public class WfsFieldQueryValidation {
   private static boolean path(String path, boolean root) {
     if (path == null) return false;
     if (path.isEmpty()) return root;
-    if (path.length() > 256) return false;
+    if (path.length() > 256 || path.contains("/")) return false;
     return java.util.Arrays.stream(path.split("\\.", -1)).allMatch(part ->
         !part.isBlank() && !UNSAFE_KEYS.contains(part));
+  }
+
+  private static boolean keyPath(String path) {
+    if (path == null || path.isEmpty() || path.length() > 256 || path.contains("/")) return false;
+    if (!path.contains("{") && !path.contains("}")) return path(path, false);
+    boolean placeholder = false;
+    int index = 0;
+    while (index < path.length()) {
+      char current = path.charAt(index);
+      if (current == '{') {
+        int close = path.indexOf('}', index + 1);
+        if (close < 0 || path.indexOf('{', index + 1) >= 0 && path.indexOf('{', index + 1) < close) {
+          return false;
+        }
+        if (!path(path.substring(index + 1, close), false)) return false;
+        placeholder = true;
+        index = close + 1;
+      } else if (current == '}') {
+        return false;
+      } else {
+        index++;
+      }
+    }
+    return placeholder;
   }
 
   private static boolean text(String value) {

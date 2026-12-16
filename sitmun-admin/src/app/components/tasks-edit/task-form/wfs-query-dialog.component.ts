@@ -6,11 +6,14 @@ import {MAT_DIALOG_DATA, MatDialogModule, MatDialogRef} from '@angular/material/
 import {MatFormFieldModule} from '@angular/material/form-field';
 import {MatInputModule} from '@angular/material/input';
 import {MatSelectModule} from '@angular/material/select';
+
 import {TranslatePipe} from '@ngx-translate/core';
+
 import type {WfsPermissionRow} from '@app/domain/task/models/wfs-attribute-policy';
-import {WfsQueryAction, WfsQueryBinding, WfsQueryPanel, WfsQuerySource, WfsQueryTask, WfsWriteTask, compatibleWfsBindings} from '@app/domain/task/models/wfs-field-queries';
-import {WfsQuerySourceEditorComponent} from './wfs-query-source-editor.component';
+import {WfsQueryAction, WfsQueryBinding, WfsQueryPanel, WfsQuerySource, WfsQueryTask, WfsQueryTrigger, WfsWriteTask, compatibleWfsBindings} from '@app/domain/task/models/wfs-field-queries';
+
 import {WfsQueryActionEditorComponent} from './wfs-query-action-editor.component';
+import {WfsQuerySourceEditorComponent} from './wfs-query-source-editor.component';
 
 type Source = Pick<WfsQuerySource, 'queryTaskId' | 'inputs'>;
 type DialogData = {
@@ -18,7 +21,7 @@ type DialogData = {
   tasks: WfsQueryTask[];
   point: boolean;
 } & ({kind: 'binding'; row: WfsPermissionRow; binding: WfsQueryBinding; others: WfsQueryBinding[]; lockTask: boolean}
-  | {kind: 'panel'; panel?: WfsQueryPanel; writeTasks: WfsWriteTask[]});
+  | {kind: 'panel'; panel?: WfsQueryPanel; others?: WfsQueryPanel[]; writeTasks: WfsWriteTask[]});
 type DialogResult = {binding?: WfsQueryBinding; panel?: WfsQueryPanel; remove?: boolean};
 
 const newSource = (): WfsQuerySource => ({
@@ -31,8 +34,10 @@ const newSource = (): WfsQuerySource => ({
   imports: [FormsModule, MatDialogModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule,
     MatInputModule, MatSelectModule, TranslatePipe, WfsQuerySourceEditorComponent, WfsQueryActionEditorComponent],
   styles: [`mat-dialog-content, fieldset { display: grid; gap: .75rem; }
+    mat-dialog-content { padding-block-start: .75rem; }
     mat-form-field { width: 100%; }
-    fieldset div { display: grid; gap: .5rem; }`],
+    fieldset div { display: grid; gap: .5rem; }
+    .panel-help { margin: 0; }`],
   template: `
     <h2 mat-dialog-title>{{ (binding ? 'wfsQuery.linked' : 'wfsQuery.panel') | translate }}</h2>
     <mat-dialog-content>
@@ -122,26 +127,59 @@ const newSource = (): WfsQuerySource => ({
         }
       }
       @if (panel; as comparison) {
+        <p class="panel-help">{{ 'wfsQuery.panelHelp' | translate }}</p>
         <mat-form-field appearance="outline" class="full">
           <mat-label>{{ 'common.form.title' | translate }}</mat-label>
           <input matInput type="text" [(ngModel)]="comparison.title" />
         </mat-form-field>
+        <mat-form-field appearance="outline" class="full">
+          <mat-label>{{ 'wfsQuery.panelTrigger' | translate }}</mat-label>
+          <mat-select [ngModel]="comparison.trigger?.mode ?? 'manual'"
+            (ngModelChange)="setPanelTrigger(comparison, $event)">
+            @for (trigger of panelTriggers; track trigger) {
+              <mat-option [value]="trigger">{{ ('wfsQuery.' + trigger) | translate }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        @if (comparison.trigger?.mode === 'onDependencyChange') {
+          @if (panelMappedFields(comparison).length || hasPanelCoordinates(comparison)) {
+            <fieldset>
+              <legend>{{ 'wfsQuery.watch' | translate }}</legend>
+              @for (row of panelMappedFields(comparison); track row.identity) {
+                <mat-checkbox [checked]="!!comparison.trigger?.watchFields?.includes(row.identity)"
+                  (change)="watchPanelField(comparison, row.identity, $event.checked)">{{ row.name }}</mat-checkbox>
+              }
+              @if (hasPanelCoordinates(comparison)) {
+                <mat-checkbox [checked]="!!comparison.trigger?.watchGeometry"
+                  (change)="setPanelGeometry(comparison, $event.checked)">{{ 'wfsQuery.geometry' | translate }}</mat-checkbox>
+              }
+            </fieldset>
+          } @else {
+            <p role="status">{{ 'wfsQuery.dependenciesNeedInputs' | translate }}</p>
+          }
+        }
         @for (source of [comparison.left, comparison.right]; track $index) {
           <fieldset>
             <legend>{{ 'wfsQuery.source' | translate }} {{ $index + 1 }}</legend>
-            <mat-form-field appearance="outline" class="full">
+            <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
               <mat-label>{{ 'common.form.label' | translate }}</mat-label>
               <input matInput type="text" [(ngModel)]="source.label" />
+              <mat-hint>{{ 'wfsQuery.sourceLabelHint' | translate }}</mat-hint>
             </mat-form-field>
-            <app-wfs-query-source-editor [source]="source" [fields]="data.fields" [tasks]="data.tasks" [point]="data.point" />
-            <mat-form-field appearance="outline" class="full">
-              <mat-label>{{ 'wfsQuery.itemsPath' | translate }}</mat-label>
-              <input matInput type="text" [ngModel]="itemsPath(source, source.itemsPath)" (ngModelChange)="source.itemsPath = $event"
-                [readonly]="task(source)?.scope === 'SQL'" />
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="full">
+            <app-wfs-query-source-editor [source]="source" [fields]="data.fields" [tasks]="data.tasks"
+              [point]="data.point" [comparison]="source" (inputsChange)="panelSourceChanged(comparison, source)" />
+            @if (task(source)?.scope !== 'SQL') {
+              <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
+                <mat-label>{{ 'wfsQuery.itemsPath' | translate }}</mat-label>
+                <input matInput type="text" [(ngModel)]="source.itemsPath" />
+                <mat-hint>{{ 'wfsQuery.itemsPathHint' | translate }}</mat-hint>
+              </mat-form-field>
+            }
+            <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
               <mat-label>{{ 'wfsQuery.keyPath' | translate }}</mat-label>
-              <input matInput type="text" [(ngModel)]="source.keyPath" placeholder="referencia" />
+              <input matInput type="text" [ngModel]="source.keyPath"
+                (ngModelChange)="setKeyPath(source, $event)" placeholder="referencia" />
+              <mat-hint>{{ 'wfsQuery.keyPathHint' | translate }}</mat-hint>
             </mat-form-field>
             @for (column of source.columns; track column; let index = $index) {
               <div>
@@ -149,11 +187,14 @@ const newSource = (): WfsQuerySource => ({
                   <mat-label>{{ 'common.form.label' | translate }}</mat-label>
                   <input matInput type="text" [(ngModel)]="column.label" />
                 </mat-form-field>
-                <mat-form-field appearance="outline" class="full">
+                <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
                   <mat-label>{{ 'wfsQuery.columnPath' | translate }}</mat-label>
-                  <input matInput type="text" [(ngModel)]="column.path" />
+                  <input matInput type="text" [ngModel]="column.path"
+                    (ngModelChange)="setColumnPath(source, column, $event)" />
+                  <mat-hint>{{ 'wfsQuery.columnPathHint' | translate }}</mat-hint>
                 </mat-form-field>
-                <div><button mat-button type="button" (click)="source.columns.splice(index, 1)">{{ 'wfsQuery.remove' | translate }}</button></div>
+                <div><button mat-button type="button" [disabled]="source.columns.length <= 1"
+                  (click)="source.columns.splice(index, 1)">{{ 'wfsQuery.remove' | translate }}</button></div>
               </div>
             }
             <div><button mat-button type="button" [disabled]="source.columns.length >= 12"
@@ -162,7 +203,8 @@ const newSource = (): WfsQuerySource => ({
         }
         @for (action of comparison.actions; track action; let index = $index) {
           <app-wfs-query-action-editor [action]="action" [writeTasks]="writeTasks" [readTasks]="data.tasks"
-            [fields]="data.fields" [point]="data.point" [left]="comparison.left.label" [right]="comparison.right.label" />
+            [fields]="data.fields" [point]="data.point" [left]="comparison.left.label" [right]="comparison.right.label"
+            [panel]="comparison" />
           <div><button mat-button type="button" (click)="comparison.actions?.splice(index, 1)">{{ 'wfsQuery.removeAction' | translate }}</button></div>
         }
         @if (writeTasks.length) {
@@ -183,6 +225,7 @@ export class WfsQueryDialogComponent {
   readonly data = inject<DialogData>(MAT_DIALOG_DATA);
   private readonly dialog = inject<MatDialogRef<WfsQueryDialogComponent, DialogResult>>(MatDialogRef);
   private readonly triggerModes = ['manual', 'onOpen', 'onDependencyChange', 'debounce'] as const;
+  readonly panelTriggers = ['manual', 'onOpen', 'onDependencyChange'] as const;
   readonly binding: WfsQueryBinding | undefined = this.data.kind === 'binding'
     ? structuredClone(this.data.binding) : undefined;
   readonly panel = this.data.kind === 'panel'
@@ -193,6 +236,12 @@ export class WfsQueryDialogComponent {
   readonly removable = this.data.kind === 'panel' && !!this.data.panel;
   displayPaths = this.binding?.result.displayPaths?.join(', ') ?? '';
   notice = '';
+  private readonly otherActionIds = new Set<number>(this.data.kind === 'panel'
+    ? (this.data.others ?? []).flatMap((panel) => panel.actions ?? []).map((action) => action.taskId) : []);
+
+  constructor() {
+    if (this.panel && !this.panel.trigger) this.panel.trigger = {mode: 'manual'};
+  }
   get triggers() {
     return this.binding?.inputs.some((input) => input.fromSearch)
       ? this.triggerModes : this.triggerModes.filter((trigger) => trigger !== 'debounce');
@@ -207,6 +256,70 @@ export class WfsQueryDialogComponent {
   hasCoordinates(binding: WfsQueryBinding): boolean { return binding.inputs.some((input) => !!input.coordinate); }
   mappedFields(binding: WfsQueryBinding): WfsPermissionRow[] {
     return this.data.fields.filter((row) => binding.inputs.some((input) => input.fromField === row.identity));
+  }
+
+  panelMappedFields(panel: WfsQueryPanel): WfsPermissionRow[] {
+    const fields = new Set([panel.left, panel.right].flatMap((source) => source.inputs)
+      .map((input) => input.fromField).filter((field): field is string => !!field));
+    return this.data.fields.filter((row) => fields.has(row.identity));
+  }
+
+  hasPanelCoordinates(panel: WfsQueryPanel): boolean {
+    return [panel.left, panel.right].some((source) => source.inputs.some((input) => !!input.coordinate));
+  }
+
+  /** Fill the obvious defaults so the panel can be configured without handwriting every path. */
+  panelSourceChanged(panel: WfsQueryPanel, source: WfsQuerySource): void {
+    const selected = this.task(source);
+    if (selected && !source.label.trim()) source.label = selected.name;
+    if (!source.keyPath.trim()) {
+      const first = source.columns.find((column) => column.path.trim());
+      if (first) source.keyPath = first.path.trim();
+    }
+    if (!panel.title.trim() && panel.left.label.trim() && panel.right.label.trim()) {
+      panel.title = `${panel.left.label.trim()} / ${panel.right.label.trim()}`;
+    }
+    if (panel.trigger?.mode === 'onDependencyChange') this.watchAllPanelInputs(panel);
+  }
+
+  setKeyPath(source: WfsQuerySource, path: string): void {
+    source.keyPath = path;
+    const first = source.columns[0];
+    if (path && first) {
+      if (!first.path.trim()) first.path = path;
+      if (!first.label.trim()) first.label = path.split('.').pop() || path;
+    }
+  }
+
+  setColumnPath(source: WfsQuerySource, column: {label: string; path: string}, path: string): void {
+    column.path = path;
+    if (path && !column.label.trim()) column.label = path.split('.').pop() || path;
+    if (path && !source.keyPath.trim() && source.columns[0] === column) source.keyPath = path;
+  }
+
+  setPanelTrigger(panel: WfsQueryPanel, mode: WfsQueryTrigger['mode']): void {
+    panel.trigger = mode === 'onDependencyChange'
+      ? {mode, watchFields: this.panelMappedFields(panel).map((row) => row.identity),
+        watchGeometry: this.hasPanelCoordinates(panel)}
+      : {mode};
+  }
+
+  private watchAllPanelInputs(panel: WfsQueryPanel): void {
+    if (!panel.trigger) return;
+    const fields = this.panelMappedFields(panel).map((row) => row.identity);
+    if (fields.length) panel.trigger.watchFields = fields;
+    if (this.hasPanelCoordinates(panel)) panel.trigger.watchGeometry = true;
+  }
+
+  watchPanelField(panel: WfsQueryPanel, field: string, enabled: boolean): void {
+    if (!panel.trigger) panel.trigger = {mode: 'onDependencyChange'};
+    const fields = new Set(panel.trigger.watchFields);
+    if (enabled) fields.add(field); else fields.delete(field);
+    panel.trigger.watchFields = [...fields];
+  }
+
+  setPanelGeometry(panel: WfsQueryPanel, enabled: boolean): void {
+    if (panel.trigger) panel.trigger.watchGeometry = enabled;
   }
 
   setTrigger(binding: WfsQueryBinding, mode: WfsQueryBinding['trigger']['mode']): void {
@@ -237,8 +350,7 @@ export class WfsQueryDialogComponent {
   }
 
   addAction(panel: WfsQueryPanel): void {
-    (panel.actions ??= []).push({label: '', taskId: 0, source: 'left', maxItems: 10, parameters: {},
-      reconciliation: {...newSource(), label: 'Reconciliation'}, checks: {}});
+    (panel.actions ??= []).push({label: '', taskId: 0, source: 'left', maxItems: 10, parameters: {}});
   }
 
   issue(): string | undefined {
@@ -251,22 +363,32 @@ export class WfsQueryDialogComponent {
     }
     if (this.panel && (!this.panel.title.trim() || ![this.panel.left, this.panel.right].every((source) =>
       this.validSource(source) && source.label.trim() && this.path(this.itemsPath(source, source.itemsPath), true)
-        && this.path(source.keyPath) && source.columns.length
-        && source.columns.every((column) => column.label.trim() && this.path(column.path))))) return 'invalidPanel';
+        && this.keyPath(source.keyPath) && source.columns.length
+        && (!source.countPath || this.path(source.countPath))
+        && source.columns.every((column) => column.label.trim() && this.keyPath(column.path))))) return 'invalidPanel';
+    if (this.panel && !this.validPanelTrigger(this.panel)) return 'invalidTrigger';
     const actions = this.panel?.actions ?? [];
-    if (new Set(actions.map((action) => action.taskId)).size !== actions.length ||
-        !actions.every((action) => this.validAction(action))) return 'invalidAction';
+    if (new Set(actions.map((action) => action.taskId)).size !== actions.length
+        || actions.some((action) => this.otherActionIds.has(action.taskId))
+        || !actions.every((action) => this.validAction(action))) return 'invalidAction';
     return undefined;
   }
 
   private validAction(action: WfsQueryAction): boolean {
     const task = this.writeTasks.find((item) => item.id === action.taskId);
+    const reconciliation = action.reconciliation;
+    const parameters = Object.entries(action.parameters);
+    const checks = Object.entries(action.checks ?? {});
     return !!task && !!action.label.trim() && Number.isInteger(action.maxItems) && action.maxItems >= 1 && action.maxItems <= 100
-      && task.parameters.every((param) => !param.required || this.path(action.parameters[param.name]))
-      && Object.entries(action.parameters).every(([name, path]) => task.parameters.some((p) => p.name === name) && this.path(path))
-      && this.validSource(action.reconciliation) && this.path(this.itemsPath(action.reconciliation, action.reconciliation.itemsPath), true)
-      && this.path(action.reconciliation.keyPath) && !!Object.keys(action.checks).length
-      && Object.entries(action.checks).every(([path, original]) => this.path(path) && this.path(original));
+      && parameters.length > 0 && task.parameters.every((param) => !param.required || this.keyPath(action.parameters[param.name]))
+      && parameters.every(([name, path]) => task.parameters.some((p) => p.name === name) && this.keyPath(path))
+      && (!reconciliation || (this.validSource(reconciliation) && this.completeSource(reconciliation)
+        && this.path(this.itemsPath(reconciliation, reconciliation.itemsPath), true) && this.keyPath(reconciliation.keyPath)
+        && checks.length > 0 && checks.every(([path, original]) => this.keyPath(path) && this.keyPath(original))));
+  }
+
+  private completeSource(source: WfsQuerySource): boolean {
+    return this.task(source)?.scope === 'SQL' || this.path(source.countPath);
   }
 
   private validSource(source: Source): boolean {
@@ -294,10 +416,41 @@ export class WfsQueryDialogComponent {
     return trigger.mode === 'manual' || !search;
   }
 
+  private validPanelTrigger(panel: WfsQueryPanel): boolean {
+    const trigger = panel.trigger;
+    if (!trigger || trigger.mode === 'manual' || trigger.mode === 'onOpen') {
+      return !trigger || (!(trigger.watchFields ?? []).length && !trigger.watchGeometry);
+    }
+    if (trigger.mode !== 'onDependencyChange') return false;
+    const watch = trigger.watchFields ?? [];
+    const mapped = new Set(this.panelMappedFields(panel).map((row) => row.identity));
+    return (!!trigger.watchGeometry || watch.length > 0)
+      && watch.every((field) => mapped.has(field))
+      && (!trigger.watchGeometry || this.hasPanelCoordinates(panel));
+  }
+
   private path(path: string | undefined, root = false): boolean {
     if (path === '') return root;
-    return !!path && path.length <= 256
+    return !!path && path.length <= 256 && !path.includes('/')
       && path.split('.').every((part) => part.trim() && !['__proto__', 'constructor', 'prototype'].includes(part));
+  }
+
+  private keyPath(path: string | undefined): boolean {
+    if (!path || path.length > 256 || path.includes('/')) return false;
+    if (!path.includes('{') && !path.includes('}')) return this.path(path);
+    let placeholder = false;
+    for (let index = 0; index < path.length;) {
+      if (path[index] === '{') {
+        const close = path.indexOf('}', index + 1);
+        if (close < 0) return false;
+        const inner = path.slice(index + 1, close);
+        if (inner.includes('{') || !this.path(inner)) return false;
+        placeholder = true;
+        index = close + 1;
+      } else if (path[index] === '}') return false;
+      else index++;
+    }
+    return placeholder;
   }
 
   private get paths(): string[] { return this.displayPaths.split(',').map((path) => path.trim()).filter(Boolean); }
@@ -319,8 +472,10 @@ export class WfsQueryDialogComponent {
       if (this.binding.result.mode === 'show') this.binding.result.displayPaths = this.paths;
       this.dialog.close({binding: this.binding});
     } else if (this.panel) {
+      this.panel.trigger ??= {mode: 'manual'};
       for (const source of [this.panel.left, this.panel.right]) source.itemsPath = this.itemsPath(source, source.itemsPath);
       for (const {reconciliation} of this.panel.actions ?? []) {
+        if (!reconciliation) continue;
         reconciliation.itemsPath = this.itemsPath(reconciliation, reconciliation.itemsPath);
         reconciliation.columns = [{label: 'Key', path: reconciliation.keyPath}];
       }

@@ -10,7 +10,7 @@ import type { AppTasks } from '@api/model/app-cfg';
 import { WfsFieldQueryService } from '../../../services/wfs-field-query.service';
 import type { WfsActionContext } from '../../../services/wfs-comparison-action.service';
 import { wfsAttributeIdentity } from '../../../utils/wfs-attribute-policy';
-import { WfsFieldQueries, WfsFieldQueryDraft, WfsQueryInput, queryInputValues, queryParameters } from '../../../utils/wfs-field-query-draft';
+import { WfsFieldQueries, WfsFieldQueryDraft, WfsQueryInput, queryInputValues, queryParameters, wfsPanels } from '../../../utils/wfs-field-query-draft';
 import { QueryScalar, queryScalar } from '../../../utils/wfs-field-query-response';
 import { WfsQueryComparisonComponent } from './wfs-query-comparison.component';
 
@@ -210,10 +210,13 @@ interface FieldRow {
           <button type="button" [disabled]="busy || syncing" (click)="cancel.emit()">{{ 'featureAttribute.cancel' | translate }}</button>
           </div>
          </form>
-        @if (fieldQueries?.config?.panel; as panel) {
-          <app-wfs-query-comparison [panel]="panel" [leftInputs]="leftQueryInputs" [rightInputs]="rightQueryInputs"
-            [read]="readQuery" [disabled]="queriesDisabled"
-            [actionContext]="actionContext" [actionBlocked]="queriesDisabled || dirty || pending" />
+        @if (panels.length) {
+          @for (panel of panels; track $index; let index = $index) {
+            <app-wfs-query-comparison [panel]="panel"
+              [leftInputs]="panelInputs[index]?.left" [rightInputs]="panelInputs[index]?.right"
+              [read]="readQuery" [disabled]="queriesDisabled"
+              [actionContext]="actionContext" [actionBlocked]="queriesDisabled || dirty || pending" />
+          }
         }
       }
     </section>
@@ -251,9 +254,10 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
   rows: FieldRow[] = [];
   dirty = false;
   queryDraft?: WfsFieldQueryDraft;
-  leftQueryInputs?: Record<string, QueryScalar>;
-  rightQueryInputs?: Record<string, QueryScalar>;
+  panelInputs: {left?: Record<string, QueryScalar>; right?: Record<string, QueryScalar>}[] = [];
   actionContext?: WfsActionContext;
+
+  get panels() { return wfsPanels(this.fieldQueries?.config); }
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['fieldQueries'] || changes['querySavedFeatureId']) {
@@ -433,13 +437,10 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
   }
 
   private updateComparisonInputs(): void {
-    const panel = this.fieldQueries?.config.panel;
     const context = {field: this.readQueryField, coordinate: this.readQueryCoordinate};
     const params = (inputs: WfsQueryInput[]) => queryParameters(inputs, queryInputValues(inputs, context));
-    const left = panel && params(panel.left.inputs);
-    const right = panel && params(panel.right.inputs);
-    if (JSON.stringify(left) !== JSON.stringify(this.leftQueryInputs)) this.leftQueryInputs = left;
-    if (JSON.stringify(right) !== JSON.stringify(this.rightQueryInputs)) this.rightQueryInputs = right;
+    const next = this.panels.map((panel) => ({left: params(panel.left.inputs), right: params(panel.right.inputs)}));
+    if (JSON.stringify(next) !== JSON.stringify(this.panelInputs)) this.panelInputs = next;
   }
 
   enumerations(field: AttributeFormField): string[] {

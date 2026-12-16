@@ -35,6 +35,7 @@ export interface WfsQuerySource {
   inputs: WfsQueryInput[];
   itemsPath: string;
   keyPath: string;
+  countPath?: string;
   columns: {label: string; path: string}[];
 }
 
@@ -44,17 +45,42 @@ export interface WfsQueryAction {
   source: 'left' | 'right';
   maxItems: number;
   parameters: Record<string, string>;
-  reconciliation: WfsQuerySource;
-  checks: Record<string, string>;
+  reconciliation?: WfsQuerySource;
+  checks?: Record<string, string>;
 }
 
-export interface WfsQueryPanel { title: string; left: WfsQuerySource; right: WfsQuerySource; actions?: WfsQueryAction[]; }
+export interface WfsQueryPanel {
+  title: string;
+  trigger?: WfsQueryTrigger;
+  left: WfsQuerySource;
+  right: WfsQuerySource;
+  actions?: WfsQueryAction[];
+}
+export type WfsQueryTrigger = WfsQueryBinding['trigger'];
+/** Builds a configuration keeping the given bindings and panels, or null when both are empty. */
+export function wfsConfigWith(cartographyId: number | null, featureType: string | undefined,
+    bindings: WfsQueryBinding[], panels: WfsQueryPanel[]): WfsFieldQueries | null {
+  if (!cartographyId || featureType === undefined) return null;
+  if (!bindings.length && !panels.length) return null;
+  const config: WfsFieldQueries = {version: 1, cartographyId, featureType, bindings};
+  if (panels.length) config.panels = panels;
+  return config;
+}
+
 export interface WfsFieldQueries {
   version: 1;
   cartographyId: number;
   featureType: string;
   bindings: WfsQueryBinding[];
+  panels?: WfsQueryPanel[];
+  /** Legacy single panel; read only so previously saved configurations keep working. */
   panel?: WfsQueryPanel;
+}
+
+/** Panels of a configuration, including the legacy single-panel shape. */
+export function wfsPanels(config: WfsFieldQueries | undefined): WfsQueryPanel[] {
+  if (!config) return [];
+  return config.panels ?? (config.panel ? [config.panel] : []);
 }
 
 /** Assignment confirmed in the picker but not yet configured. Admin draft state only. */
@@ -75,11 +101,17 @@ export function readWfsFieldQueries(raw: unknown): WfsFieldQueries | undefined {
       !Array.isArray(config.bindings) || config.bindings.some((binding) =>
         !binding || typeof binding.field !== 'string' || !Number.isInteger(binding.queryTaskId)
         || !validInputs(binding.inputs) || !binding.trigger || !binding.result)) return undefined;
-  if (config.panel && (typeof config.panel.title !== 'string' ||
-      ![config.panel.left, config.panel.right].every((source) => source && typeof source.label === 'string'
-        && Number.isInteger(source.queryTaskId) && validInputs(source.inputs) && Array.isArray(source.columns)
-        && source.columns.every((column) => column && typeof column.label === 'string')))) return undefined;
+  if (config.panels !== undefined && (!Array.isArray(config.panels) || config.panels.length > 16
+      || config.panels.some((panel) => !validPanel(panel)))) return undefined;
+  if (config.panel && !validPanel(config.panel)) return undefined;
   return config as WfsFieldQueries;
+}
+
+function validPanel(panel: WfsQueryPanel): boolean {
+  return !!panel && typeof panel.title === 'string'
+    && [panel.left, panel.right].every((source) => source && typeof source.label === 'string'
+      && Number.isInteger(source.queryTaskId) && validInputs(source.inputs) && Array.isArray(source.columns)
+      && source.columns.every((column) => column && typeof column.label === 'string'));
 }
 
 function validInputs(inputs: unknown): boolean {

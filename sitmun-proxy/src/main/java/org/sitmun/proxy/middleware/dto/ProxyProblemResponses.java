@@ -135,6 +135,19 @@ public final class ProxyProblemResponses {
             .build());
   }
 
+  public static ResponseEntity<ProblemDetail> invalidWfsApiResponse() {
+    return response(
+        HttpStatus.BAD_GATEWAY,
+        ProblemDetail.builder()
+            .type(PROXY_INVALID_UPSTREAM_RESPONSE)
+            .status(HttpStatus.BAD_GATEWAY.value())
+            .title("Invalid Upstream Response")
+            .detail("The upstream API response could not be converted to JSON")
+            .instance(PROXY_INSTANCE)
+            .properties(Map.of("origin", "upstream-service"))
+            .build());
+  }
+
   public static ProblemDetail upstreamAuthorizationFailure() {
     return ProblemDetail.builder()
         .type(PROXY_UPSTREAM_AUTHORIZATION_ERROR)

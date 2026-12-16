@@ -142,6 +142,9 @@ services:
       oracle:
         condition: service_healthy
         required: false
+    # Reach a GeoServer published on the host (e.g. ../Geoserver on :8080).
+    extra_hosts:
+      - "geoserver.local:host-gateway"
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/api/dashboard/health"]
       interval: 30s
@@ -162,6 +165,9 @@ services:
       mbtiles:
         condition: service_healthy
         required: false
+    # Reach a GeoServer published on the host (e.g. ../Geoserver on :8080).
+    extra_hosts:
+      - "geoserver.local:host-gateway"
     environment:
       - SITMUN_BACKEND_CONFIG_URL=http://backend:8080/api/config/proxy
       - SITMUN_BACKEND_CONFIG_SECRET=${MIDDLEWARE_SECRET:?MIDDLEWARE_SECRET is required}

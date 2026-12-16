@@ -1,6 +1,7 @@
 package org.sitmun.domain.task;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.IntFunction;
@@ -71,16 +72,21 @@ class WfsFieldQueryTaskValidator implements TaskValidator {
       if (!previousBindings.contains(binding)) validation.binding(binding, schema, policy, lookup);
     }
     validation.dependencies(config.bindings());
-    if (config.panel() != null && (before == null || !config.panel().equals(before.panel()))) {
-      validation.panel(config.panel(), schema, policy, lookup);
-      var configuredActions = config.panel().actions();
+    List<WfsFieldQueries.Panel> previousPanels = before == null ? List.of() : before.effectivePanels();
+    HashSet<Integer> actionIds = new HashSet<>();
+    for (WfsFieldQueries.Panel panel : config.effectivePanels()) {
+      boolean changed = !previousPanels.contains(panel);
+      if (changed) validation.panel(panel, schema, policy, lookup);
+      List<WfsFieldQueries.Action> configuredActions = panel.actions();
       if (configuredActions != null) {
         if (configuredActions.size() > 8 || configuredActions.stream().anyMatch(Objects::isNull)
-            || configuredActions.stream().map(WfsFieldQueries.Action::taskId).distinct().count() != configuredActions.size()) {
+            || configuredActions.stream().anyMatch(action -> !actionIds.add(action.taskId()))) {
           throw new IllegalArgumentException("Each batch action must reference a distinct write task");
         }
-        for (var action : configuredActions) {
-          validation.action(action, schema, policy, lookup, id -> tasks.findById(id).map(actions::describe).orElse(null));
+        if (changed) {
+          for (WfsFieldQueries.Action action : configuredActions) {
+            validation.action(panel, action, schema, policy, lookup, id -> tasks.findById(id).map(actions::describe).orElse(null));
+          }
         }
       }
     }
@@ -90,9 +96,10 @@ class WfsFieldQueryTaskValidator implements TaskValidator {
     var before = previousConfig(rawBefore);
     return before != null && before.cartographyId() == config.cartographyId()
         && before.featureType().equals(config.featureType())
-        && new java.util.HashSet<>(config.bindings()).size() == config.bindings().size()
+        && new HashSet<>(config.bindings()).size() == config.bindings().size()
         && before.bindings().containsAll(config.bindings())
-        && (config.panel() == null || Objects.equals(before.panel(), config.panel()));
+        && new HashSet<>(config.effectivePanels()).size() == config.effectivePanels().size()
+        && before.effectivePanels().containsAll(config.effectivePanels());
   }
 
   private WfsFieldQueries previousConfig(Object raw) {

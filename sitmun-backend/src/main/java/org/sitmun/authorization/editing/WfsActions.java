@@ -1,7 +1,7 @@
 package org.sitmun.authorization.editing;
 
-import static org.sitmun.authorization.editing.WfsActionSourceReader.at;
 import static org.sitmun.authorization.editing.WfsActionSourceReader.scalar;
+import static org.sitmun.authorization.editing.WfsActionSourceReader.value;
 import static org.sitmun.domain.DomainConstants.Tasks.PROPERTY_COMMAND;
 
 import java.time.Instant;
@@ -66,17 +66,18 @@ public class WfsActions {
   public record Item(String key, Map<String, JsonNode> values) {}
   public record Verification(String receipt, String kind) {}
   public record Result(String outcome) {}
-  private record Context(Panel panel, WfsSavedFeature feature, Map<Integer, Task> tasks,
+  private record Context(List<Panel> panels, WfsSavedFeature feature, Map<Integer, Task> tasks,
       RequestCoordinates coordinates, Map<Integer, String> revisions) {}
+  private record Chosen(Panel panel, Action action) {}
   private static final class Session {
     final Scope scope;
     final Instant expires = Instant.now().plusSeconds(LIFETIME_SECONDS);
-    final Panel panel;
+    final List<Panel> panels;
     final String featureRevision;
     final Map<Integer, String> revisions;
     Session(Scope scope, Context context, String featureRevision) {
       this.scope = scope;
-      panel = context.panel();
+      panels = context.panels();
       this.featureRevision = featureRevision;
       revisions = context.revisions();
     }
@@ -109,15 +110,17 @@ public class WfsActions {
     var session = session(scope, receipt);
     synchronized (session) {
       var context = revalidate(scope, session);
-      var action = action(context.panel(), actionId);
+      Chosen chosen = action(context, actionId);
+      Action action = chosen.action();
       var selection = items(action, items);
       var previous = attempts.get(scope, actionId);
       if (previous != null && (previous.outcome() == Outcome.unknown
           || previous.outcome() == Outcome.success && previous.items().equals(selection))) {
         return result(previous.outcome());
       }
-      var rows = selection(context, action, selection);
-      var beforeRows = rows(context, action.reconciliation()).unique();
+      Map<String, JsonNode> rows = selection(context, chosen.panel(), action, selection);
+      Map<String, JsonNode> beforeRows = action.reconciliation() == null ? Map.of()
+          : rows(context, action.reconciliation()).unique();
       var task = context.tasks().get(actionId);
       var binder = new SqlTaskBinder(variables);
       var declared = parameters.parse(task);
@@ -126,7 +129,7 @@ public class WfsActions {
       for (var item : selection) {
         var row = rows.get(item.key());
         var bindings = action.parameters().entrySet().stream()
-            .collect(Collectors.toMap(Map.Entry::getKey, mapping -> scalar(at(row, mapping.getValue()))));
+            .collect(Collectors.toMap(Map.Entry::getKey, mapping -> scalar(value(row, mapping.getValue()))));
         batch.add(binder.bindWrite(statement, declared, bindings, context.coordinates()));
       }
       // An unexpected failure after entering the executor conservatively retains unknown.
@@ -154,15 +157,16 @@ public class WfsActions {
       var attempt = attempts.get(scope, actionId);
       if (attempt == null) return new Result("unknown");
       if (attempt.outcome() != Outcome.unknown) return result(attempt.outcome());
-      var action = action(context.panel(), actionId);
+      Action action = action(context, actionId).action();
+      if (action.reconciliation() == null) return new Result("unknown");
       var reconciled = rows(context, action.reconciliation()).unique();
       boolean confirmed = attempt.originalRows().entrySet().stream().allMatch(entry -> {
         var after = reconciled.get(entry.getKey());
         var before = attempt.beforeRows().get(entry.getKey());
         return after != null && action.checks().entrySet().stream().allMatch(check ->
-            sameScalar(at(after, check.getKey()), at(entry.getValue(), check.getValue())))
+            sameScalar(value(after, check.getKey()), value(entry.getValue(), check.getValue())))
             && (before == null || action.checks().entrySet().stream().anyMatch(check ->
-                changed(at(before, check.getKey()), at(after, check.getKey()))));
+                changed(value(before, check.getKey()), value(after, check.getKey()))));
       });
       // An absent row cannot prove rollback if the original request may still be running.
       if (!confirmed) return new Result("unknown");
@@ -187,11 +191,12 @@ public class WfsActions {
         Task task = byId.get(id);
         return task == null ? null : queries.describe(task);
       });
-      if (config == null || config.panel() == null || config.panel().actions() == null || config.panel().actions().isEmpty()) throw denied();
+      if (config == null || config.effectivePanels().stream().noneMatch(panel ->
+          panel.actions() != null && !panel.actions().isEmpty())) throw denied();
       var feature = WfsSavedFeature.read(metadata, json, layer, destination, schema, scope.featureId());
       var coordinates = proxy.getRequestCoordinates(ConfigProxyRequestDto.builder().appId(scope.app()).terId(scope.territory()).build(),
           scope.username());
-      return new Context(config.panel(), feature, byId, coordinates, revisions(config.panel(), byId));
+      return new Context(config.effectivePanels(), feature, byId, coordinates, revisions(config.effectivePanels(), byId));
     } catch (AccessDeniedException denied) {
       throw denied;
     } catch (Exception failure) {
@@ -199,13 +204,16 @@ public class WfsActions {
     }
   }
 
-  private Map<Integer, String> revisions(Panel panel, Map<Integer, Task> tasks) {
+  private Map<Integer, String> revisions(List<Panel> panels, Map<Integer, Task> tasks) {
     var ids = new java.util.LinkedHashSet<Integer>();
-    ids.add(panel.left().queryTaskId());
-    ids.add(panel.right().queryTaskId());
-    for (Action action : panel.actions()) {
-      ids.add(action.taskId());
-      ids.add(action.reconciliation().queryTaskId());
+    for (Panel panel : panels) {
+      ids.add(panel.left().queryTaskId());
+      ids.add(panel.right().queryTaskId());
+      if (panel.actions() == null) continue;
+      for (Action action : panel.actions()) {
+        ids.add(action.taskId());
+        if (action.reconciliation() != null) ids.add(action.reconciliation().queryTaskId());
+      }
     }
     var revisions = new LinkedHashMap<Integer, String>();
     for (int id : ids) {
@@ -236,7 +244,7 @@ public class WfsActions {
 
   private Context revalidate(Scope scope, Session session) {
     var context = context(scope);
-    if (!session.featureRevision.equals(featureRevision(context)) || !session.panel.equals(context.panel())
+    if (!session.featureRevision.equals(featureRevision(context)) || !session.panels.equals(context.panels())
         || !session.revisions.equals(context.revisions())) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "The saved feature or action configuration changed");
     }
@@ -247,8 +255,11 @@ public class WfsActions {
     return hash(json.writeValueAsBytes(context.feature()));
   }
 
-  private static Action action(Panel panel, int id) {
-    return panel.actions().stream().filter(action -> action.taskId() == id).findFirst().orElseThrow(WfsActions::denied);
+  private static Chosen action(Context context, int id) {
+    return context.panels().stream().filter(panel -> panel.actions() != null)
+        .flatMap(panel -> panel.actions().stream().filter(action -> action.taskId() == id)
+            .map(action -> new Chosen(panel, action)))
+        .findFirst().orElseThrow(WfsActions::denied);
   }
 
   private static List<Item> items(Action action, List<Item> items) {
@@ -262,16 +273,16 @@ public class WfsActions {
     return items.stream().sorted(java.util.Comparator.comparing(Item::key)).toList();
   }
 
-  private Map<String, JsonNode> selection(Context context, Action action, List<Item> selection) {
-    var left = rows(context, context.panel().left());
-    var right = rows(context, context.panel().right());
+  private Map<String, JsonNode> selection(Context context, Panel panel, Action action, List<Item> selection) {
+    WfsActionSourceReader.Rows left = rows(context, panel.left(), false);
+    WfsActionSourceReader.Rows right = rows(context, panel.right(), false);
     var origin = "left".equals(action.source()) ? left : right;
     var chosen = new LinkedHashMap<String, JsonNode>();
     for (var item : selection) {
       var row = origin.unique().get(item.key());
       if (row == null || left.ambiguous().contains(item.key()) || right.ambiguous().contains(item.key())
           || action.parameters().entrySet().stream().anyMatch(mapping ->
-              !sameScalar(at(row, mapping.getValue()), item.values().get(mapping.getKey())))) {
+              !sameScalar(value(row, mapping.getValue()), item.values().get(mapping.getKey())))) {
         throw new ResponseStatusException(HttpStatus.CONFLICT, "The selection no longer matches the authorized source");
       }
       chosen.put(item.key(), row);
@@ -280,8 +291,13 @@ public class WfsActions {
   }
 
   private WfsActionSourceReader.Rows rows(Context context, Source source) {
+    return rows(context, source, true);
+  }
+
+  private WfsActionSourceReader.Rows rows(Context context, Source source, boolean requireComplete) {
     try {
-      return reader.rows(source, context.tasks().get(source.queryTaskId()), context.feature().inputs(source.inputs()), context.coordinates());
+      return reader.rows(source, context.tasks().get(source.queryTaskId()), context.feature().inputs(source.inputs()),
+          context.coordinates(), requireComplete);
     } catch (Exception failure) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "An action source is not available or complete");
     }

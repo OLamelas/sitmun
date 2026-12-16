@@ -38,11 +38,13 @@ export interface WfsComparisonSource {
   inputs: WfsQueryInput[];
   itemsPath: string;
   keyPath: string;
+  countPath?: string;
   columns: {label: string; path: string}[];
 }
 
 export interface WfsComparisonPanel {
   title: string;
+  trigger?: WfsQueryBinding['trigger'];
   left: WfsComparisonSource;
   right: WfsComparisonSource;
   actions?: WfsComparisonAction[];
@@ -54,6 +56,7 @@ export interface WfsComparisonAction {
   source: 'left' | 'right';
   maxItems: number;
   parameters: Record<string, string>;
+  reconciliation?: WfsComparisonSource;
 }
 
 export interface WfsFieldQueries {
@@ -61,7 +64,15 @@ export interface WfsFieldQueries {
   cartographyId: number;
   featureType: string;
   bindings: WfsQueryBinding[];
+  panels?: WfsComparisonPanel[];
+  /** Legacy single panel; read only so previously saved configurations keep working. */
   panel?: WfsComparisonPanel;
+}
+
+/** Panels of a configuration, including the legacy single-panel shape. */
+export function wfsPanels(config: WfsFieldQueries | undefined): WfsComparisonPanel[] {
+  if (!config) return [];
+  return config.panels ?? (config.panel ? [config.panel] : []);
 }
 
 export interface WfsQueryInputs {

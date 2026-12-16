@@ -4,7 +4,7 @@ import { Observable, Subscription } from 'rxjs';
 import type { FieldQueryResponse } from '../../../services/wfs-field-query.service';
 import { WfsComparisonAction, WfsComparisonPanel, WfsComparisonSource } from '../../../utils/wfs-field-query-draft';
 import { WfsActionContext, WfsActionItem, WfsComparisonActionService } from '../../../services/wfs-comparison-action.service';
-import { InvalidQueryInputError, QueryResponseFormatError, QueryScalar, queryRows, queryScalar } from '../../../utils/wfs-field-query-response';
+import { InvalidQueryInputError, QueryResponseFormatError, QueryScalar, countedQueryRows, partialQueryRows, queryKey, queryRows } from '../../../utils/wfs-field-query-response';
 import { compareQueryRows, QueryComparisonRow } from '../../../utils/wfs-query-comparison';
 
 type Parameters = Record<string, QueryScalar>;
@@ -22,40 +22,43 @@ const MAX_ROWS = 500;
   standalone: true,
   imports: [TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styles: [`
-    :host { display: block; margin-top: 1.5rem; }
-    section { min-width: 0; padding: 12px; border: 1px solid #dedede; border-radius: 8px; background: white; }
-    .comparison-table { overflow: auto; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: .5rem; text-align: start; border-bottom: 1px solid #dedede; }
-    button:focus-visible, input:focus-visible, .comparison-table:focus-visible {
-      outline: 3px solid var(--attribute-accent, var(--ide-main-color, #ff9300));
-      outline-offset: 2px;
-    }
-    button { border-color: #888; border-radius: 5px; background: #fff; color: #292929; cursor: pointer; }
-    button:hover:not(:disabled) { background: var(--ide-main-color-light, #ffb100); }
-  `],
+  styleUrls: ['./wfs-query-comparison.component.css'],
   template: `
     <section [attr.aria-label]="panel.title">
-      <h3>{{ panel.title }}</h3>
-      <button type="button" [disabled]="disabled" (click)="compare()">{{ 'wfsQuery.compare' | translate }}</button>
-      @for (item of [left, right]; track $index) {
-        <p role="status">{{ $first ? panel.left.label : panel.right.label }}:
-          {{ ('wfsQuery.' + item.status) | translate }}
-          @if (item.truncated) { {{ 'wfsQuery.truncated' | translate }} }
-        </p>
-      }
+      <header class="panel-header">
+        <h3>{{ panel.title }}</h3>
+        @if ((panel.trigger?.mode ?? 'manual') === 'manual') {
+          <button class="compare-button" type="button" [disabled]="disabled" (click)="compare()">{{ 'wfsQuery.compare' | translate }}</button>
+        }
+      </header>
+      <div class="sources">
+        @for (item of [left, right]; track $index) {
+          <div class="source" [attr.data-status]="item.status">
+            <span class="source-label">{{ $first ? panel.left.label : panel.right.label }}</span>
+            <span class="source-status" role="status">{{ ('wfsQuery.' + (item.status === 'unknown' ? 'sourceUnknown' : item.status)) | translate }}</span>
+            @if (item.truncated) { <span class="truncated-note">{{ 'wfsQuery.truncated' | translate }}</span> }
+          </div>
+        }
+      </div>
       @if (rows.length) {
         <div class="comparison-table" tabindex="0" [attr.aria-label]="panel.title">
         <table>
           <caption>{{ panel.title }}</caption>
           <thead><tr>
-            <th scope="col">{{ 'wfsQuery.selection' | translate }}</th>
+            <th scope="col">
+              <label class="selection-header">
+                <input type="checkbox" [checked]="allSelected" [indeterminate]="partiallySelected"
+                  [disabled]="disabled || !selectableRows.length"
+                  [attr.aria-label]="(allSelected ? 'wfsQuery.deselectAll' : 'wfsQuery.selectAll') | translate"
+                  (change)="toggleAll($any($event.target).checked)" />
+                <span>{{ 'wfsQuery.selection' | translate }}</span>
+              </label>
+            </th>
             <th scope="col">{{ 'wfsQuery.key' | translate }}</th>
             <th scope="col">{{ 'wfsQuery.provenance' | translate }}</th>
             @for (source of [panel.left, panel.right]; track $index) {
               @for (column of source.columns; track $index) {
-                <th scope="col">{{ source.label }} — {{ column.label }}</th>
+                <th scope="col">{{ source.label }} · {{ column.label }}</th>
               }
             }
           </tr></thead>
@@ -65,11 +68,11 @@ const MAX_ROWS = 500;
                 <td>
                   <input type="checkbox" [checked]="selection.has(row.key ?? '')"
                     [attr.aria-label]="('wfsQuery.selection' | translate) + ' ' + (row.key ?? (index + 1))"
-                    [disabled]="disabled || !row.key || row.status === 'invalid' || row.status === 'unknown'"
+                    [disabled]="!selectable(row)"
                     (change)="select(row, $any($event.target).checked)" />
                 </td>
-                <th scope="row">{{ row.key ?? '—' }}</th>
-                <td>{{ ('wfsQuery.' + row.status) | translate }}</td>
+                <th scope="row">{{ row.key ?? '-' }}</th>
+                <td><span [class]="'provenance-badge provenance-' + row.status">{{ ('wfsQuery.' + row.status) | translate }}</span></td>
                 @for (column of panel.left.columns; track $index) { <td>{{ cell(row.left, column.path) }}</td> }
                 @for (column of panel.right.columns; track $index) { <td>{{ cell(row.right, column.path) }}</td> }
               </tr>
@@ -79,36 +82,40 @@ const MAX_ROWS = 500;
         </div>
       }
       @if (panel.actions?.length) {
-        <h4>{{ 'wfsQuery.actions' | translate }}</h4>
-        @if (!actionContext || actionBlocked) {
-          <p role="status">{{ 'wfsQuery.saveBeforeAction' | translate }}</p>
-        } @else {
-          @if (!verified) {
-            <button type="button" [disabled]="actionBusy"
-              (click)="verify()">{{ 'wfsQuery.verify' | translate }}</button>
-          }
-          @if (verificationStatus) {
-            <p role="status">{{ ('wfsQuery.' + verificationStatus) | translate }}</p>
-          }
-          @for (action of panel.actions; track action.taskId) {
-            <div>
-              <button type="button" [disabled]="!canExecute(action)" (click)="requestAction(action)">{{ action.label }}</button>
-              @if (outcome(action); as state) {
-                <p role="status">{{ ('wfsQuery.action_' + state) | translate }}</p>
-                @if (state === 'unknown') {
-                  <button type="button" [disabled]="actionBusy"
-                    (click)="reconcile(action)">{{ 'wfsQuery.reconcile' | translate }}</button>
+        <div class="actions">
+          <h4>{{ 'wfsQuery.actions' | translate }}</h4>
+          @if (!actionContext || actionBlocked) {
+            <p role="status">{{ 'wfsQuery.saveBeforeAction' | translate }}</p>
+          } @else {
+            @if (!verified && requiresVerification) {
+              <button type="button" [disabled]="actionBusy"
+                (click)="verify()">{{ 'wfsQuery.verify' | translate }}</button>
+            }
+            @if (verificationStatus) {
+              <p role="status">{{ ('wfsQuery.' + verificationStatus) | translate }}</p>
+            }
+            @for (action of panel.actions; track action.taskId) {
+              <div class="action-row">
+                <button type="button" [disabled]="!canExecute(action)" (click)="requestAction(action)">{{ action.label }}</button>
+                @if (outcome(action); as state) {
+                  @if (state !== 'success') {
+                    <p role="status">{{ ('wfsQuery.action_' + state) | translate }}</p>
+                  }
+                  @if (state === 'unknown') {
+                    <button type="button" [disabled]="actionBusy"
+                      (click)="reconcile(action)">{{ 'wfsQuery.reconcile' | translate }}</button>
+                  }
                 }
-              }
-              @if (confirmation?.action === action) {
-                <p role="status">{{ 'wfsQuery.confirmAction' | translate:{count:confirmation?.items?.length, label:action.label} }}</p>
-                <button type="button" [disabled]="!canExecute(action)"
-                  (click)="executeAction()">{{ 'wfsQuery.accept' | translate }}</button>
-                <button type="button" (click)="confirmation = undefined">{{ 'featureAttribute.cancel' | translate }}</button>
-              }
-            </div>
+                @if (confirmation?.action === action) {
+                  <p role="status">{{ 'wfsQuery.confirmAction' | translate:{count:confirmation?.items?.length, label:action.label} }}</p>
+                  <button type="button" [disabled]="!canExecute(action)"
+                    (click)="executeAction()">{{ 'wfsQuery.accept' | translate }}</button>
+                  <button type="button" (click)="confirmation = undefined">{{ 'featureAttribute.cancel' | translate }}</button>
+                }
+              </div>
+            }
           }
-        }
+        </div>
       }
     </section>
   `
@@ -133,8 +140,11 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
   verified = false;
   verificationStatus = '';
   confirmation?: {action: WfsComparisonAction; items: WfsActionItem[]};
+  private autoRunSignature = '';
+  private opened = false;
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['panel'] || changes['read']) this.opened = false;
     if (changes['panel'] || changes['leftInputs'] || changes['rightInputs'] || changes['read'] || changes['disabled']) this.clear();
     if (changes['actionContext'] || changes['actionBlocked'] || changes['leftInputs'] || changes['rightInputs']) {
       this.actionRequest.unsubscribe();
@@ -144,8 +154,23 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
       this.verificationStatus = '';
       this.confirmation = undefined;
     }
+    this.autoRun();
   }
   ngOnDestroy(): void { this.request.unsubscribe(); this.actionRequest.unsubscribe(); }
+
+  /** Panels with the same configuration as field bindings run without an extra click. */
+  private autoRun(): void {
+    const mode = this.panel?.trigger?.mode ?? 'manual';
+    if (this.disabled || mode === 'manual') return;
+    if (mode === 'onOpen' && this.opened) return;
+    if (this.panel.left.inputs.length && this.leftInputs === undefined) return;
+    if (this.panel.right.inputs.length && this.rightInputs === undefined) return;
+    if (mode === 'onOpen') this.opened = true;
+    const signature = JSON.stringify([this.leftInputs, this.rightInputs]);
+    if (signature === this.autoRunSignature) return;
+    this.compare();
+    this.autoRunSignature = signature;
+  }
 
   compare(): void {
     if (this.disabled) return;
@@ -154,15 +179,46 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
     this.run('right', this.panel.right, this.rightInputs);
   }
 
+  selectable(row: QueryComparisonRow): boolean {
+    return !this.disabled && !!row.key && row.status !== 'invalid';
+  }
+
+  get selectableRows(): QueryComparisonRow[] {
+    return this.rows.filter((row) => this.selectable(row));
+  }
+
+  get allSelected(): boolean {
+    const rows = this.selectableRows;
+    return rows.length > 0 && rows.every((row) => this.selection.has(row.key!));
+  }
+
+  get partiallySelected(): boolean {
+    const rows = this.selectableRows;
+    return rows.some((row) => this.selection.has(row.key!)) && !this.allSelected;
+  }
+
   select(row: QueryComparisonRow, checked: boolean): void {
-    if (this.disabled || !row.key || row.status === 'invalid' || row.status === 'unknown') return;
-    if (checked) this.selection.add(row.key);
-    else this.selection.delete(row.key);
+    if (!this.selectable(row)) return;
+    if (checked) this.selection.add(row.key!);
+    else this.selection.delete(row.key!);
+    this.confirmation = undefined;
+  }
+
+  toggleAll(checked: boolean): void {
+    if (this.disabled) return;
+    this.selection.clear();
+    if (checked) {
+      for (const row of this.selectableRows) this.selection.add(row.key!);
+    }
     this.confirmation = undefined;
   }
 
   outcome(action: WfsComparisonAction) {
     return this.actionContext && this.actionService.outcome(this.actionContext, action.taskId);
+  }
+
+  get requiresVerification(): boolean {
+    return !!this.panel.actions?.some((action) => !!action.reconciliation);
   }
 
   verify(): void {
@@ -179,18 +235,31 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
   }
 
   canExecute(action: WfsComparisonAction): boolean {
-    return this.verified && !this.actionBlocked && !this.actionBusy && this.outcome(action) !== 'unknown'
-      && [this.left, this.right].every((source) => source.complete && ['empty', 'ready'].includes(source.status))
+    return (this.verified || !this.requiresVerification) && !this.actionBlocked && !this.actionBusy && this.outcome(action) !== 'unknown'
+      && [this.left, this.right].every((source) => ['empty', 'ready', 'unknown'].includes(source.status))
+      && this.rows.filter((row) => row.key && this.selection.has(row.key)).every((row) => !!row[action.source])
       && this.selection.size > 0 && this.selection.size <= action.maxItems;
   }
 
   requestAction(action: WfsComparisonAction): void {
     if (!this.canExecute(action)) return;
+    if (!this.verified && this.actionContext) {
+      this.actionBusy = true;
+      this.actionRequest.add(this.actionService.verify(this.actionContext).subscribe({
+        next: () => {
+          this.verified = true;
+          this.finishAction();
+          this.requestAction(action);
+        },
+        error: () => this.finishAction('verifyFailed')
+      }));
+      return;
+    }
     try {
       const items = this.rows.filter((row) => row.key && this.selection.has(row.key)).map((row) => ({
         key: row.key!,
         values: Object.fromEntries(Object.entries(action.parameters).map(([name, path]) =>
-          [name, queryScalar(row[action.source], path)]))
+          [name, queryKey(row[action.source], path)]))
       }));
       this.confirmation = {action, items};
     } catch {
@@ -227,7 +296,7 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
   }
 
   cell(row: Record<string, unknown> | undefined, path: string): string {
-    try { return String(queryScalar(row, path)); } catch { return '—'; }
+    try { return String(queryKey(row, path)); } catch { return '—'; }
   }
 
   private clear(): void {
@@ -238,6 +307,7 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
     this.rows = [];
     this.selection.clear();
     this.confirmation = undefined;
+    this.autoRunSignature = '';
   }
 
   private run(side: 'left' | 'right', source: WfsComparisonSource, inputs?: Parameters): void {
@@ -252,8 +322,12 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
         next: (response) => {
           if (this.request !== request) return;
           try {
-            const rows = queryRows(response.body, source.itemsPath);
-            const complete = response.complete === true && !response.truncated && rows.length <= MAX_ROWS;
+            const result = response.complete !== true && source.countPath
+              ? countedQueryRows(response.body, source.itemsPath, source.countPath)
+              : {rows: response.complete === true ? queryRows(response.body, source.itemsPath)
+                : partialQueryRows(response.body, source.itemsPath), complete: response.complete === true};
+            const {rows} = result;
+            const complete = result.complete && !response.truncated && rows.length <= MAX_ROWS;
             this.setState(side, {rows: rows.slice(0, MAX_ROWS),
               status: complete ? (rows.length ? 'ready' : 'empty') : 'unknown',
               truncated: response.truncated || rows.length > MAX_ROWS, complete});

@@ -14,9 +14,10 @@ dependencies {
     api project(':sitmun-spring-upstream')
     api libs.jackson.annotations
     api libs.jakarta.validation.api
+    api libs.jackson.databind
+    implementation libs.jackson.dataformat.xml
 
     testImplementation libs.spring.boot.starter.test
-    testImplementation libs.jackson.databind
     testRuntimeOnly libs.junit.platform.launcher
 }
 

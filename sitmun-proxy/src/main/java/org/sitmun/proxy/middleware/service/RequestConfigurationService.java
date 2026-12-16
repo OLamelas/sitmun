@@ -5,6 +5,7 @@ import static org.sitmun.proxy.middleware.dto.ProxyProblemResponses.backendAutho
 import static org.sitmun.proxy.middleware.dto.ProxyProblemResponses.backendFailure;
 import static org.sitmun.proxy.middleware.dto.ProxyProblemResponses.backendUnavailable;
 import static org.sitmun.proxy.middleware.dto.ProxyProblemResponses.emptyBackendConfiguration;
+import static org.sitmun.proxy.middleware.dto.ProxyProblemResponses.invalidWfsApiResponse;
 
 import java.util.Locale;
 import java.util.Map;
@@ -27,6 +28,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -41,6 +43,7 @@ public class RequestConfigurationService {
   private final RestTemplate restTemplate;
   private final RequestExecutorService requestExecutorService;
   private final ObjectMapper objectMapper;
+  private final ApiXmlResponseConverter wfsApiResponseConverter;
   private final ThreadPoolExecutor wfsReceipts = new ThreadPoolExecutor(0, 2, 30, TimeUnit.SECONDS,
       new ArrayBlockingQueue<>(16), new ThreadPoolExecutor.CallerRunsPolicy());
 
@@ -53,10 +56,12 @@ public class RequestConfigurationService {
   public RequestConfigurationService(
       RestTemplate restTemplate,
       RequestExecutorService requestExecutorService,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      ApiXmlResponseConverter wfsApiResponseConverter) {
     this.restTemplate = restTemplate;
     this.requestExecutorService = requestExecutorService;
     this.objectMapper = objectMapper;
+    this.wfsApiResponseConverter = wfsApiResponseConverter;
   }
 
   public ResponseEntity<?> doRequest(
@@ -113,11 +118,15 @@ public class RequestConfigurationService {
         log.info("Requesting data from the final service");
         ProxyCheckSubject.set(subjectFor(appId, type, typeId));
         try {
-          var result = "WFS-API".equalsIgnoreCase(type)
-              ? requestExecutorService.executeRequest(url, configProxyDto.getPayload(), true)
-              : requestExecutorService.executeRequest(url, configProxyDto.getPayload());
-          recordWfsSave(configProxyRequest, token, result, configProxyDto.getWfsSaveReservation());
-          return result;
+          ResponseEntity<?> result =
+              "WFS-API".equalsIgnoreCase(type)
+                  ? requestExecutorService.executeRequest(url, configProxyDto.getPayload(), true)
+                  : requestExecutorService.executeRequest(url, configProxyDto.getPayload());
+          ResponseEntity<?> normalized =
+              "WFS-API".equalsIgnoreCase(type) ? convertWfsApiResponse(result) : result;
+          recordWfsSave(
+              configProxyRequest, token, normalized, configProxyDto.getWfsSaveReservation());
+          return normalized;
         } finally {
           ProxyCheckSubject.clear();
         }
@@ -131,6 +140,25 @@ public class RequestConfigurationService {
 
   @PreDestroy
   void stopWfsReceiptDelivery() { wfsReceipts.shutdown(); }
+
+  private ResponseEntity<?> convertWfsApiResponse(ResponseEntity<?> result) {
+    if (!result.getStatusCode().is2xxSuccessful()
+        || !(result.getBody() instanceof byte[] body)
+        || !ApiXmlResponseConverter.isXml(body)) {
+      return result;
+    }
+    try {
+      byte[] json = wfsApiResponseConverter.toJson(body);
+      UpstreamContentType.remember(MediaType.APPLICATION_JSON_VALUE);
+      HttpHeaders headers = new HttpHeaders();
+      headers.putAll(result.getHeaders());
+      headers.remove(HttpHeaders.CONTENT_LENGTH);
+      return new ResponseEntity<>(json, headers, result.getStatusCode());
+    } catch (ApiXmlResponseConverter.InvalidApiXmlResponseException ex) {
+      UpstreamContentType.remember(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+      return invalidWfsApiResponse();
+    }
+  }
 
   private void recordWfsSave(ConfigProxyRequestDto request, String token, ResponseEntity<?> result,
       String reservationId) {

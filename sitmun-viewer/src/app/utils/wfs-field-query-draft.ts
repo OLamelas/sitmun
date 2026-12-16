@@ -39,11 +39,13 @@ export interface WfsComparisonSource {
   inputs: WfsQueryInput[];
   itemsPath: string;
   keyPath: string;
+  countPath?: string;
   columns: {label: string; path: string}[];
 }
 
 export interface WfsComparisonPanel {
   title: string;
+  trigger?: WfsQueryBinding['trigger'];
   left: WfsComparisonSource;
   right: WfsComparisonSource;
   actions?: WfsComparisonAction[];
@@ -55,6 +57,7 @@ export interface WfsComparisonAction {
   source: 'left' | 'right';
   maxItems: number;
   parameters: Record<string, string>;
+  reconciliation?: WfsComparisonSource;
 }
 
 export interface WfsFieldQueries {
@@ -62,6 +65,8 @@ export interface WfsFieldQueries {
   cartographyId: number;
   featureType: string;
   bindings: WfsQueryBinding[];
+  panels?: WfsComparisonPanel[];
+  /** Legacy single panel; read only so previously saved configurations keep working. */
   panel?: WfsComparisonPanel;
 }
 
@@ -73,6 +78,7 @@ export interface LegacyWfsFieldQueries {
     mode: 'show' | 'select' | 'fill'; itemsPath: string; valuePath?: string; labelPath?: string;
     targetField?: string; displayPaths?: string[];
   }}>;
+  panels?: WfsComparisonPanel[];
   panel?: WfsComparisonPanel;
 }
 
@@ -93,7 +99,15 @@ export function normalizeWfsFieldQueries(raw: WfsFieldQueries | LegacyWfsFieldQu
         targets: [{targetField: binding.result.targetField!, valuePath: binding.result.valuePath!}]
       }
     }));
-  return {version: 2, cartographyId: raw.cartographyId, featureType: raw.featureType, bindings, panel: raw.panel};
+  return {version: 2, cartographyId: raw.cartographyId, featureType: raw.featureType, bindings,
+    ...(raw.panels?.length ? {panels: [...raw.panels, ...(raw.panel ? [raw.panel] : [])]} : {panel: raw.panel})};
+}
+
+/** Panels of a configuration, including the legacy single-panel shape. */
+export function wfsPanels(config: WfsFieldQueries | undefined): WfsComparisonPanel[] {
+  if (!config) return [];
+  const panels = config.panels ?? [];
+  return config.panel && !panels.includes(config.panel) ? [...panels, config.panel] : panels.length ? panels : [];
 }
 
 export interface WfsQueryInputs {

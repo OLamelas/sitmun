@@ -28,7 +28,6 @@ import org.springframework.util.StringUtils;
 public class WfsQueryTaskContract {
   public static final String SQL_ROUTE = "WFS-SQL";
   public static final String API_ROUTE = "WFS-API";
-  private static final String READ_ONLY = "wfsReadOnly";
   private static final Pattern AUTHORITY = Pattern.compile("(?i)^https?://[^/?#{}]+");
   private static final Pattern SIMPLE_TEMPLATE = Pattern.compile("\\{([A-Za-z_][A-Za-z0-9_]*)}");
   private final TaskParameterProcessor processor;
@@ -91,12 +90,31 @@ public class WfsQueryTaskContract {
   }
 
   private static boolean isReadApi(Task task, Map<String, Object> properties) {
-    return isWebApiQuery(task) && SCOPE_WEB_API_QUERY.equalsIgnoreCase(String.valueOf(properties.get(PROPERTY_SCOPE)))
-        && Boolean.TRUE.equals(properties.get(READ_ONLY))
+    return isWebApiQuery(task)
+        && SCOPE_WEB_API_QUERY.equalsIgnoreCase(String.valueOf(properties.get(PROPERTY_SCOPE)))
         && empty(properties.get(PROPERTY_BODY))
         && empty(properties.get(PROPERTY_FILENAME))
-        && (empty(properties.get(PROPERTY_MIME_TYPE))
-            || "application/json".equalsIgnoreCase(String.valueOf(properties.get(PROPERTY_MIME_TYPE))));
+        && readableResponseMime(properties.get(PROPERTY_MIME_TYPE));
+  }
+
+  /**
+   * The proxy middleware converts XML to JSON, so both JSON and XML responses are readable. Other
+   * formats (images, PDF, CSV…) have no path contract and are rejected.
+   */
+  private static boolean readableResponseMime(Object value) {
+    if (empty(value)) {
+      return true;
+    }
+    String mime = String.valueOf(value).toLowerCase(Locale.ROOT).trim();
+    int parameters = mime.indexOf(';');
+    if (parameters >= 0) {
+      mime = mime.substring(0, parameters).trim();
+    }
+    return mime.equals("application/json")
+        || mime.endsWith("+json")
+        || mime.equals("application/xml")
+        || mime.equals("text/xml")
+        || mime.endsWith("+xml");
   }
 
   private static boolean empty(Object value) {

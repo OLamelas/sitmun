@@ -3,10 +3,10 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { MatIconTestingModule } from '@angular/material/icon/testing';
+import {MAT_TABS_CONFIG, MatTabGroup} from '@angular/material/tabs';
+import {By} from '@angular/platform-browser';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import {By} from '@angular/platform-browser';
-import {MAT_TABS_CONFIG, MatTabGroup} from '@angular/material/tabs';
 
 import { TranslateLoader, TranslatePipe, provideTranslateService } from '@ngx-translate/core';
 import { EMPTY, of } from 'rxjs';
@@ -31,6 +31,7 @@ import { TaskEditFormComponent } from './task-edit-form.component';
 import {WfsAttributePermissionsComponent} from './wfs-attribute-permissions.component';
 import {WfsAssociatedQueriesComponent} from './wfs-associated-queries.component';
 import {usePermissionGridFixture} from './wfs-permissions-grid.fixture';
+import {WfsQueryPanelsComponent} from './wfs-query-panels.component';
 
 describe('TaskEditFormComponent', () => {
   let component: TaskEditFormComponent;
@@ -43,6 +44,7 @@ describe('TaskEditFormComponent', () => {
       imports: [
         WfsAttributePermissionsComponent,
         WfsAssociatedQueriesComponent,
+        WfsQueryPanelsComponent,
         RelationGridComponent,
         FormsModule,
         ReactiveFormsModule,

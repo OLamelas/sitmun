@@ -31,6 +31,18 @@ export function isWfsIdentity(value: unknown): value is string {
     && /^\{[^{}]*\}[\p{L}_][\p{L}\p{N}_.-]*$/u.test(value);
 }
 
+export function isWfsSchema(raw: unknown): raw is WfsAttributeSchema { // TODO: Simplify
+  const schema = raw as Partial<WfsAttributeSchema> | undefined;
+  if (!schema || !isWfsIdentity(schema.featureType) || !Array.isArray(schema.attributes)
+      || schema.attributes.length > 4096) return false;
+  const attributes = schema.attributes as WfsAttributeSchema['attributes'];
+  return attributes.every((field) => !!field && typeof field.name === 'string'
+      && typeof field.namespace === 'string' && typeof field.geometry === 'boolean'
+      && typeof field.generated === 'boolean' && typeof field.type === 'string' && !!field.type.trim()
+      && isWfsIdentity(`{${field.namespace}}${field.name}`))
+    && new Set(attributes.map((field) => `{${field.namespace}}${field.name}`)).size === attributes.length;
+}
+
 export function isCompatibleWfsPolicy(raw: unknown, schema: WfsAttributeSchema): raw is WfsAttributePolicy {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const policy = raw as Partial<WfsAttributePolicy>;

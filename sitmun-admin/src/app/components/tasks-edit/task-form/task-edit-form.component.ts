@@ -37,6 +37,7 @@ import {
 import {TaskEditionField, TaskFieldType} from "@app/domain/task/models/task-edition-fields.model";
 import {TaskEditionParameter, TaskParameterType} from "@app/domain/task/models/task-edition-parameter.model";
 import { TaskPropertiesContract } from "@app/domain/task/models/task-properties";
+import {WfsPendingQuery, readWfsPendingQueries} from "@app/domain/task/models/wfs-field-queries";
 import {
   canKeepOrUpdate,
   onCreate,
@@ -305,6 +306,7 @@ export class TaskEditFormComponent extends BaseFormComponent<TaskProjection> {
         disabled: false
       }, {nonNullable: true}),
       wfsFieldQueries: new FormControl(this.isNewOrDuplicated() ? undefined : this.entityToEdit.properties?.['wfsFieldQueries']),
+      pendingWfsQueries: new FormControl<WfsPendingQuery[]>([], {nonNullable: true}),
       name: new FormControl(this.entityToEdit.name, {
         validators: [Validators.maxLength(512), Validators.required],
         nonNullable: true
@@ -338,7 +340,8 @@ export class TaskEditFormComponent extends BaseFormComponent<TaskProjection> {
    */
   createObject(id: number = null): Task {
     let safeToEdit = TaskProjection.fromObject(this.entityToEdit);
-    const formValues = this.entityForm.getRawValue();
+    const {pendingWfsQueries, ...formValues} = this.entityForm.getRawValue();
+    void pendingWfsQueries;
     safeToEdit = Object.assign(safeToEdit,
       formValues,
       {
@@ -491,6 +494,26 @@ export class TaskEditFormComponent extends BaseFormComponent<TaskProjection> {
   get queryConfigurationAvailable(): boolean {
     return !this.isNewOrDuplicated() && !!this.entityID &&
       this.entityToEdit?.cartographyId === this.entityForm?.get('cartographyId')?.value;
+  }
+
+  private get pendingWfsQueries(): WfsPendingQuery[] {
+    return readWfsPendingQueries(this.entityForm?.get('pendingWfsQueries')?.value);
+  }
+
+  get hasPendingWfsQueries(): boolean { return this.pendingWfsQueries.length > 0; }
+
+  get pendingWfsQuerySummary(): string {
+    return this.pendingWfsQueries.map((entry) => `${entry.field} → ${entry.taskName}`).join(', ');
+  }
+
+  clearPendingWfsQueries(): void {
+    if (!this.hasPendingWfsQueries) return;
+    this.entityForm?.get('pendingWfsQueries')?.setValue([]);
+    this.entityForm?.markAsDirty();
+  }
+
+  override get canSaveEntity(): boolean {
+    return super.canSaveEntity && !this.hasPendingWfsQueries;
   }
 
   /**

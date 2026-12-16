@@ -1,4 +1,4 @@
-import { queryScalar } from './wfs-field-query-response';
+import { queryKey } from './wfs-field-query-response';
 
 type Row = Record<string, unknown>;
 export interface QueryComparisonRow {
@@ -10,7 +10,7 @@ export interface QueryComparisonRow {
 
 function keyOf(row: Row, path: string): string | undefined {
   try {
-    const key = queryScalar(row, path);
+    const key = queryKey(row, path);
     return typeof key === 'string' && key.trim() !== '' ? key : undefined;
   } catch {
     return undefined;

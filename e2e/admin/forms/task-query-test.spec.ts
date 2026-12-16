@@ -38,6 +38,43 @@ test.describe('SQL query task test', () => {
     await expect(page.getByTestId('form-save')).toBeEnabled();
   });
 
+  test('a new write SQL task saves its connection and parameter on the first attempt', async ({
+    page,
+    createdResources,
+  }) => {
+    const headers = { 'X-SITMUN-Client': 'admin' };
+    const name = `e2e-sql-write-${Date.now()}`;
+    const connection = await page.request.post('/backend/api/connections', {
+      headers,
+      data: { name, driver: 'org.postgresql.Driver', url: 'jdbc:postgresql://localhost/e2e' },
+    });
+    expect(connection.ok(), await connection.text()).toBeTruthy();
+    const { id: connectionId } = await connection.json();
+    let taskId: number | undefined;
+
+    try {
+      await openSqlQuery(page, name);
+      await page.locator('[formControlName=wfsWriteEnabled] input').check();
+      await page.locator('[data-testid=sql-editor] .cm-content').fill('INSERT INTO target (value) VALUES (${p})');
+      await addParameter(page, 'p', 'Value');
+      await openDetails(page);
+      taskId = await saveSqlTask(page, createdResources);
+      await expect(page.getByTestId('sql-test')).toBeDisabled();
+
+      const saved = await page.request.get(`/backend/api/tasks/${taskId}?projection=view`, { headers });
+      expect(saved.ok(), await saved.text()).toBeTruthy();
+      expect(await saved.json()).toMatchObject({
+        connectionId,
+        properties: { wfsWriteEnabled: true, parameters: [{ name: 'p', required: true }] },
+      });
+    } finally {
+      if (taskId !== undefined) {
+        await page.request.delete(`/backend/api/tasks/${taskId}`, { headers });
+      }
+      await page.request.delete(`/backend/api/connections/${connectionId}`, { headers });
+    }
+  });
+
   test('invalid placeholders are underlined and named', async ({ page }) => {
     await openSqlQuery(page);
     await page.locator('[data-testid=sql-editor] .cm-content').click();
@@ -202,8 +239,8 @@ test.describe('SQL query task test', () => {
   });
 });
 
-async function openSqlQuery(page: Page): Promise<void> {
-  const connectionName = await ensureConnection(page);
+async function openSqlQuery(page: Page, connectionName?: string): Promise<void> {
+  connectionName ??= await ensureConnection(page);
   await gotoCreateForm(page, '/#/taskQuery/-1/5', 'name');
   await page.locator('[formControlName=name]').fill(`e2e-sql-${Date.now()}`);
   await selectOption(page, 'scope', /sql/i);

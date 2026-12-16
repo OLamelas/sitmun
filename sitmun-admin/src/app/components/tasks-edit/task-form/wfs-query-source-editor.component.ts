@@ -3,9 +3,11 @@ import {FormsModule} from '@angular/forms';
 import {MatFormFieldModule} from '@angular/material/form-field';
 import {MatInputModule} from '@angular/material/input';
 import {MatSelectModule} from '@angular/material/select';
+
 import {TranslatePipe} from '@ngx-translate/core';
+
 import type {WfsPermissionRow} from '@app/domain/task/models/wfs-attribute-policy';
-import type {WfsQueryInput, WfsQueryTask} from '@app/domain/task/models/wfs-field-queries';
+import type {WfsQueryInput, WfsQuerySource, WfsQueryTask} from '@app/domain/task/models/wfs-field-queries';
 
 type QuerySource = {queryTaskId: number; inputs: WfsQueryInput[]};
 
@@ -14,13 +16,15 @@ type QuerySource = {queryTaskId: number; inputs: WfsQueryInput[]};
   standalone: true,
   imports: [FormsModule, MatFormFieldModule, MatInputModule, MatSelectModule, TranslatePipe],
   template: `
-    @if (fixedTask; as locked) {
+    @if (lockTask) {
       <mat-form-field appearance="outline" class="full">
         <mat-label>{{ 'wfsQuery.task' | translate }}</mat-label>
-        <input matInput type="text" readonly [value]="locked.name + ' (' + locked.scope + ')'" />
+        <input matInput type="text" readonly
+          [value]="fixedTask ? fixedTask.name + ' (' + fixedTask.scope + ')' :
+            ('wfsQuery.obsolete' | translate) + ' (#' + source.queryTaskId + ')'" />
       </mat-form-field>
     } @else {
-      <mat-form-field appearance="outline" class="full">
+      <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
         <mat-label>{{ 'wfsQuery.task' | translate }}</mat-label>
         <mat-select [ngModel]="source.queryTaskId" (ngModelChange)="setTask($event)">
           <mat-option [value]="0">{{ 'common.form.none' | translate }}</mat-option>
@@ -31,6 +35,7 @@ type QuerySource = {queryTaskId: number; inputs: WfsQueryInput[]};
             <mat-option [value]="option.id">{{ option.name }} ({{ option.scope }})</mat-option>
           }
         </mat-select>
+        <mat-hint>{{ 'wfsQuery.taskHint' | translate }}</mat-hint>
       </mat-form-field>
     }
     @if (task; as selected) {
@@ -61,6 +66,14 @@ type QuerySource = {queryTaskId: number; inputs: WfsQueryInput[]};
         } @empty { <p>{{ 'wfsQuery.noInputs' | translate }}</p> }
       </fieldset>
     }
+    @if (comparison && task?.scope === 'API') {
+      <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
+        <mat-label>{{ 'wfsQuery.countPath' | translate }}</mat-label>
+        <input matInput type="text" [ngModel]="comparison.countPath ?? ''"
+          (ngModelChange)="comparison.countPath = $event.trim() || undefined" />
+        <mat-hint>{{ 'wfsQuery.countPathHint' | translate }}</mat-hint>
+      </mat-form-field>
+    }
   `
 })
 export class WfsQuerySourceEditorComponent {
@@ -69,15 +82,18 @@ export class WfsQuerySourceEditorComponent {
   @Input({required: true}) fields!: WfsPermissionRow[];
   @Input() allowSearch = false;
   @Input() point = false;
+  @Input() comparison?: WfsQuerySource;
+  @Input() lockTask = false;
   /** Optional fixed task for contexts that intentionally prevent task changes. */
   @Input() fixedTask?: WfsQueryTask;
   @Output() readonly inputsChange = new EventEmitter<void>();
 
-  get task(): WfsQueryTask | undefined { return this.tasks.find((task) => task.id === this.source.queryTaskId); }
+  get task(): WfsQueryTask | undefined { return this.fixedTask ?? this.tasks.find((task) => task.id === this.source.queryTaskId); }
 
   setTask(id: number): void {
     const previous = this.task;
     this.source.queryTaskId = id;
+    if (this.comparison && previous?.id !== id) this.comparison.countPath = undefined;
     const next = this.tasks.find((task) => task.id === id);
     this.source.inputs = this.source.inputs.filter((input) => {
       const oldParameter = previous?.parameters.find((parameter) => parameter.name === input.parameter);

@@ -273,7 +273,7 @@ describe('TaskQueryFormComponent', () => {
       command: new FormControl('select ${p}'),
       connectionId: new FormControl(1),
     });
-    (component as any).sqlParameters = [{ name: 'stale' }];
+    component.entityToEdit.properties = { parameters: [{ name: 'stale' }] };
     (component as any).parametersGrid = {
       dataGrid: {
         gridApi: { isDestroyed: () => false },
@@ -283,6 +283,19 @@ describe('TaskQueryFormComponent', () => {
     };
 
     expect((component as any).ensureSqlParameters().map((parameter) => parameter.name)).toEqual(['p']);
+  });
+
+  it('ignores placeholders in SQL comments when enabling Save', () => {
+    component['codeValues'] = { queryTaskScope: { sqlQuery: 'sql-query' } } as typeof component['codeValues'];
+    component.entityForm.get('scope').setValue('sql-query');
+    component.entityForm.get('command').setValue('-- ${example}\nSELECT 1');
+    component.entityForm.get('connectionId').setValue(90);
+    component.entityForm.get('taskGroupId').setValue(1);
+    component.entityForm.get('name').setValue('query');
+    component.configureForm('sql-query');
+    component.entityForm.markAsDirty();
+
+    expect(component.canSaveEntity).toBe(true);
   });
 
   it('keeps format and test on the sql card and does not render the parameter table', () => {
@@ -346,7 +359,7 @@ describe('TaskQueryFormComponent', () => {
     component.entityForm.get('scope')?.setValue('sql-query');
     component.entityForm.get('command')?.setValue('select ${p}');
     component.entityForm.get('connectionId')?.setValue(1);
-    (component as any).sqlParameters = [{ name: 'p', provided: false, value: '' }];
+    component.entityToEdit.properties = { parameters: [{ name: 'p', provided: false, value: '' }] };
     (component as any).openSqlTest();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -386,7 +399,7 @@ describe('TaskQueryFormComponent', () => {
       taskGroupId: new FormControl(1),
     });
     component.entityForm.markAsDirty();
-    (component as any).sqlParameters = [{
+    component.entityToEdit.properties.parameters = [{
       name: 'p',
       label: 'Echo',
       value: '',
@@ -410,30 +423,38 @@ describe('TaskQueryFormComponent', () => {
     expect((component as any).sqlTestNeedsSave()).toBe(true);
   });
 
-  it('requires saving a changed connection before enabling a WFS write task', () => {
-    const component = createComponent();
+  it('saves write SQL with the selected connection and pending parameters in the same request', async () => {
+    (component as any).codeValues = { queryTaskScope: { sqlQuery: 'sql-query' } };
     component.entityToEdit = TaskProjection.fromObject({
       id: 10,
       name: 'action',
       connectionId: 90,
-      properties: {command: 'INSERT INTO target (value) VALUES (1)', parameters: []},
+      properties: { scope: 'sql-query', command: 'SELECT 1', parameters: [] },
     });
-    component.entityForm = new FormGroup({
-      command: new FormControl('INSERT INTO target (value) VALUES (1)'),
-      connectionId: new FormControl(91),
-      wfsWriteEnabled: new FormControl(true),
+    component.entityToEdit.groupId = 1;
+    component.postFetchData();
+    component.entityForm.patchValue({
+      command: 'INSERT INTO target (value) VALUES (${value})',
+      connectionId: 91,
+      wfsWriteEnabled: true,
     });
-    (component as any).connections = [
-      {id: 90, driver: 'org.postgresql.Driver'},
-      {id: 91, driver: 'org.postgresql.Driver'},
-    ];
+    component.entityForm.markAsDirty();
+    const parameter = { name: 'value', label: 'Value', type: 'query', dataType: 'integer' };
+    (component as any).parametersGrid = {
+      dataGrid: { gridApi: {}, rowData: [], someStatusHasChanged: true },
+      getAllCurrentData: () => [{ ...parameter, status: 'pendingCreation' }, { name: 'old', status: 'pendingDelete' }],
+    };
+    const taskService = TestBed.inject(TaskService);
+    const update = jest.spyOn(taskService, 'update').mockImplementation(task => of(task));
+    const connection = TestBed.inject(ConnectionService).createProxy(91);
 
-    expect(component.connectionMustBeSaved()).toBe(true);
-    expect((component as any).sqlSaveAllowed(true)).toBe(false);
-
-    component.entityToEdit.connectionId = 91;
-    expect(component.connectionMustBeSaved()).toBe(false);
-    expect((component as any).sqlSaveAllowed(true)).toBe(true);
+    expect(component.canSaveEntity).toBe(true);
+    await component.updateEntity();
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      connection,
+      properties: expect.objectContaining({ wfsWriteEnabled: true, parameters: [parameter] }),
+    }));
+    update.mockRestore();
   });
 
   it('posts only the saved task id and the operator values', async () => {
@@ -495,7 +516,7 @@ describe('TaskQueryFormComponent', () => {
     });
     (formComponent as any).systemVariables = new Map<string, string>([['USER_ID', '1']]);
     (formComponent as any).parametersGrid = {
-      dataGrid: { gridApi: { isDestroyed: () => false } },
+      dataGrid: { gridApi: { isDestroyed: () => false }, rowData: [] },
       getAllCurrentData: () => [{ name: 'taken', type: 'query' }],
     };
 

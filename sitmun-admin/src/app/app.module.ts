@@ -71,6 +71,7 @@ import {TaskDocumentExportFormComponent} from '@app/components/tasks-document-ex
 import {TasksDocumentExportComponent} from '@app/components/tasks-document-export/tasks-document-export.component';
 import {TaskEditFormComponent} from '@app/components/tasks-edit/task-form/task-edit-form.component';
 import {WfsAttributePermissionsComponent} from '@app/components/tasks-edit/task-form/wfs-attribute-permissions.component';
+import {WfsQueryPanelsComponent} from '@app/components/tasks-edit/task-form/wfs-query-panels.component';
 import {WfsAssociatedQueriesComponent} from '@app/components/tasks-edit/task-form/wfs-associated-queries.component';
 import {TasksEditComponent} from '@app/components/tasks-edit/tasks-edit.component';
 import {TaskLocatorFormComponent} from '@app/components/tasks-locator/task-form/task-locator-form.component';
@@ -237,7 +238,8 @@ import {SetupStatusService} from './services/setup-status.service';
         ConfigurationParameterComponent,
         ConfigurationParameterFormComponent
     ],
-    bootstrap: [AppComponent], imports: [WfsAttributePermissionsComponent, WfsAssociatedQueriesComponent, BrowserModule,
+    bootstrap: [AppComponent], imports: [WfsAttributePermissionsComponent, WfsAssociatedQueriesComponent,
+        WfsQueryPanelsComponent, BrowserModule,
         FormsModule,
         ReactiveFormsModule,
         FormField,

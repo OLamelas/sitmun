@@ -2,13 +2,18 @@ import {provideHttpClient} from '@angular/common/http';
 import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {MatDialog} from '@angular/material/dialog';
+
 import {provideTranslateService} from '@ngx-translate/core';
 import {Subject, of, throwError} from 'rxjs';
+
 import {CartographyService} from '@app/domain';
 import {TaskPropertiesContract} from '@app/domain/task/models/task-properties';
 import {WfsAttributeSchema} from '@app/domain/task/models/wfs-attribute-policy';
-import {WfsAttributePermissionsComponent, WfsPermissionHeaderComponent} from './wfs-attribute-permissions.component';
+import {WfsFieldQueries, WfsQueryBinding} from '@app/domain/task/models/wfs-field-queries';
+
+import {WfsAttributePermissionsComponent, WfsPermissionHeaderComponent, WfsQueryCellComponent} from './wfs-attribute-permissions.component';
 import {usePermissionGridFixture} from './wfs-permissions-grid.fixture';
+import {WfsQueryDialogComponent} from './wfs-query-dialog.component';
 
 describe('WFS attribute permission configuration', () => {
   let fixture: ComponentFixture<WfsAttributePermissionsComponent>;
@@ -263,10 +268,11 @@ describe('WFS attribute permission configuration', () => {
   it('assigns bulk controls only to the corresponding grid headers', async () => {
     await load();
     const columns: any[] = fixture.componentInstance.columns;
-    expect(columns.some((column) => column.headerName === 'wfsQuery.linked')).toBe(false);
+    expect(columns.some((column) => column.headerName === 'wfsQuery.linked')).toBe(true);
     expect(columns[0].headerComponent).toBe(WfsPermissionHeaderComponent);
     expect(columns[1].headerComponent).toBe(WfsPermissionHeaderComponent);
     expect(columns[2].headerComponent).toBeUndefined();
+    expect(columns.find((column) => column.headerName === 'wfsQuery.linked')?.cellRenderer).toBe(WfsQueryCellComponent);
     expect(fixture.nativeElement.querySelector('app-wfs-attribute-permissions > mat-checkbox')).toBeNull();
   });
 
@@ -416,8 +422,191 @@ describe('WFS attribute permission configuration', () => {
     expect(TaskPropertiesContract.getWfsAttributePolicy(updated)).toEqual(saved);
     expect(properties).not.toHaveProperty('wfsAttributePolicy');
   });
+  describe('WFS query assignment flow', () => {
+    const catalog = [
+      {id: 5, name: 'Cens', scope: 'API' as const, parameters: []},
+      {id: 9, name: 'Catastr', scope: 'SQL' as const, parameters: []}
+    ];
+    const scalarSchema = {...schema, attributes: schema.attributes.map((field) =>
+      field.geometry ? field : {...field, scalarType: 'xsd:string'})};
+    const savedConfig: WfsFieldQueries = {version: 2, cartographyId: 8, featureType: schema.featureType, bindings: [{
+      id: 'name-query', queryTaskId: 5, inputs: [], trigger: {mode: 'manual'},
+      result: {mode: 'select', itemsPath: '', labelPath: 'name',
+        targets: [{targetField: '{urn:a}name', valuePath: 'name'}]}
+    }]};
 
+    function mockDialog(result: unknown): void {
+      dialogOpen.mockReturnValue({afterClosed: () => of(result)});
+    }
+    async function configureQueriesAvailable(): Promise<void> {
+      // Reset so load() never prefetches the catalog before the flow under test issues its own request.
+      fixture.componentRef.setInput('fieldQueries', undefined);
+      fixture.componentRef.setInput('pendingQueries', []);
+      await load(scalarSchema);
+      fixture.componentRef.setInput('queryConfigurationAvailable', true);
+      fixture.detectChanges();
+    }
+    async function flushCatalog(withConflicts: boolean): Promise<void> {
+      http.expectOne('/api/wfs-query-catalog').flush(catalog);
+      if (!withConflicts) return;
+      // The advisory cross-task check is only started once the catalog response has settled, so the
+      // request is still queued behind this test's synchronous work (same drain as settle()).
+      await Promise.resolve();
+      await Promise.resolve();
+      http.expectOne((request) => request.url.includes('wfs-query-conflicts')).flush([]);
+    }
+    const namedRow = (name: string) => fixture.componentInstance.rows.find((row) => row.name === name)!;
 
+    it('opens the combined configuration dialog for a new query without creating an intermediate pending selection', async () => {
+      await configureQueriesAvailable();
+      const configured = {...savedConfig.bindings[0], id: 'configured-name',
+        inputs: [{parameter: 'q', fromField: '{urn:a}id'}]};
+      mockDialog({binding: configured});
+      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
+      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
+      const row = namedRow('name');
+      expect(fixture.componentInstance.queryLabel(row)).toBe('wfsQuery.assign');
+      const assigning = fixture.componentInstance.assignQuery(row);
+      await flushCatalog(false);
+      await assigning;
+      expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
+        data: expect.objectContaining({kind: 'binding', lockTask: false,
+          binding: expect.objectContaining({id: expect.any(String), queryTaskId: 0, inputs: [], trigger: {mode: 'manual'},
+            result: {mode: 'select', targets: [{targetField: '{urn:a}name', valuePath: ''}]}})})
+      }));
+      expect(pending).not.toHaveBeenCalled();
+      expect(queries).toHaveBeenCalledWith({version: 2, cartographyId: 8, featureType: schema.featureType,
+        bindings: [configured]});
+    });
+
+    it('leaves the row unassigned when the combined dialog is cancelled', async () => {
+      await configureQueriesAvailable();
+      mockDialog(undefined);
+      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
+      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
+      const row = namedRow('name');
+      const assigning = fixture.componentInstance.assignQuery(row);
+      await flushCatalog(false);
+      await assigning;
+      expect(pending).not.toHaveBeenCalled();
+      expect(queries).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.queryLabel(row)).toBe('wfsQuery.assign');
+    });
+
+    it('opens the same unlocked dialog for a changed task and applies the returned compatible binding', async () => {
+      await configureQueriesAvailable();
+      fixture.componentRef.setInput('fieldQueries', savedConfig);
+      fixture.detectChanges();
+      const changed = {...savedConfig.bindings[0], queryTaskId: 9};
+      mockDialog({binding: changed});
+      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
+      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
+      const row = namedRow('name');
+      expect(fixture.componentInstance.queryBinding(row)).toEqual(savedConfig.bindings[0]);
+      const assigning = fixture.componentInstance.assignQuery(row);
+      await flushCatalog(true);
+      await assigning;
+      expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
+        data: expect.objectContaining({kind: 'binding', lockTask: false, binding: savedConfig.bindings[0]})
+      }));
+      expect(queries).toHaveBeenCalledWith({version: 2, cartographyId: 8, featureType: schema.featureType,
+        bindings: [changed]});
+      expect(pending).not.toHaveBeenCalled();
+    });
+
+    it('keeps the previous binding and configuration when the dialog is cancelled', async () => {
+      await configureQueriesAvailable();
+      fixture.componentRef.setInput('fieldQueries', savedConfig);
+      fixture.detectChanges();
+      mockDialog(undefined);
+      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
+      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
+      const row = namedRow('name');
+      const assigning = fixture.componentInstance.assignQuery(row);
+      await flushCatalog(true);
+      await assigning;
+      expect(queries).not.toHaveBeenCalled();
+      expect(pending).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.queryBinding(row)).toEqual(savedConfig.bindings[0]);
+    });
+
+    it('moves a configured pending row into wfsFieldQueries and clears the pending state', async () => {
+      await configureQueriesAvailable();
+      fixture.componentRef.setInput('pendingQueries', [{field: '{urn:a}name', queryTaskId: 5, taskName: 'Cens'}]);
+      fixture.detectChanges();
+      const configured: WfsQueryBinding = {id: 'configured-pending', queryTaskId: 5,
+        inputs: [{parameter: 'q', fromField: '{urn:a}code'}], trigger: {mode: 'manual'},
+        result: {mode: 'select', itemsPath: '', labelPath: 'codi',
+          targets: [{targetField: '{urn:a}name', valuePath: 'codi'}]}};
+      mockDialog({binding: configured});
+      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
+      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
+      const row = namedRow('name');
+      const configuring = fixture.componentInstance.configureQuery(row);
+      await flushCatalog(false);
+      await configuring;
+      expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
+        data: expect.objectContaining({kind: 'binding', lockTask: true, others: [],
+          binding: expect.objectContaining({id: expect.any(String), queryTaskId: 5, inputs: [], trigger: {mode: 'manual'},
+            result: {mode: 'select', targets: [{targetField: '{urn:a}name', valuePath: ''}]}})}));
+      expect(queries).toHaveBeenCalledWith({version: 2, cartographyId: 8, featureType: schema.featureType,
+        bindings: [configured]});
+      expect(pending).toHaveBeenCalledWith([]);
+      expect(fixture.componentInstance.pendingQuery(row)).toBeUndefined();
+    });
+
+    it('keeps the row pending when the configuration form is cancelled', async () => {
+      await configureQueriesAvailable();
+      fixture.componentRef.setInput('pendingQueries', [{field: '{urn:a}name', queryTaskId: 5, taskName: 'Cens'}]);
+      fixture.detectChanges();
+      mockDialog(undefined);
+      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
+      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
+      const row = namedRow('name');
+      const configuring = fixture.componentInstance.configureQuery(row);
+      await flushCatalog(false);
+      await configuring;
+      expect(queries).not.toHaveBeenCalled();
+      expect(pending).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.pendingQuery(row)).toBeDefined();
+      expect(fixture.componentInstance.queryLabel(row)).toBe('Cens');
+    });
+
+    it('retires a configured query or a pending selection explicitly', async () => {
+      await configureQueriesAvailable();
+      fixture.componentRef.setInput('fieldQueries', savedConfig);
+      fixture.componentRef.setInput('pendingQueries', [{field: '{urn:a}id', queryTaskId: 9, taskName: 'Catastr'}]);
+      fixture.detectChanges();
+      const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
+      fixture.componentInstance.removeRowBinding(namedRow('name'));
+      expect(queries).toHaveBeenCalledWith(null);
+      const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
+      fixture.componentInstance.stopPending(namedRow('id'));
+      expect(pending).toHaveBeenCalledWith([]);
+      // Stopping a pending selection on a row that has none changes nothing.
+      pending.mockClear();
+      fixture.componentInstance.stopPending(namedRow('name'));
+      expect(pending).not.toHaveBeenCalled();
+    });
+
+    const panel = (title: string, actionTaskId?: number) => ({
+      title,
+      left: {label: 'Source', queryTaskId: 5, inputs: [], itemsPath: 'items', keyPath: 'id',
+        columns: [{label: 'ID', path: 'id'}]},
+      right: {label: 'Source', queryTaskId: 5, inputs: [], itemsPath: 'items', keyPath: 'id',
+        columns: [{label: 'ID', path: 'id'}]},
+      ...(actionTaskId ? {actions: [{label: 'Apply', taskId: actionTaskId, source: 'left', maxItems: 1,
+        parameters: {id: 'id'}, reconciliation: {label: 'Check', queryTaskId: 5, inputs: [], itemsPath: '',
+          keyPath: 'id', columns: [{label: 'ID', path: 'id'}]}, checks: {id: 'id'}}]} : {})});
+
+    it('reports a conflict when two panels reuse the same write action task', async () => {
+      await configureQueriesAvailable();
+      fixture.componentRef.setInput('fieldQueries', {...savedConfig,
+        panels: [panel('First', 9), panel('Second', 9)]});
+      fixture.detectChanges();
+      expect(fixture.componentInstance.queryWarning).toBe('conflict');
+    });
+  });
 });
 
 describe('WFS permission grid header', () => {

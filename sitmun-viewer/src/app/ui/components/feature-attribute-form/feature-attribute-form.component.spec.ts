@@ -324,6 +324,21 @@ describe('FeatureAttributeFormComponent', () => {
     }
   });
 
+  it('renders every configured comparison panel', () => {
+    const source = (label: string, queryTaskId: number) => ({label, queryTaskId, inputs: [], itemsPath: '',
+      keyPath: 'id', columns: [{label: 'ID', path: 'id'}]});
+    fixture.componentRef.setInput('fieldQueries', {
+      config: {version: 1, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [], panels: [
+        {title: 'First', left: source('A', 1), right: source('B', 2)},
+        {title: 'Second', left: source('C', 3), right: source('D', 4)}]},
+      tasks: []
+    });
+    fixture.detectChanges();
+    const sections = fixture.nativeElement.querySelectorAll('app-wfs-query-comparison section');
+    expect(sections).toHaveLength(2);
+    expect(component.panels.map((panel) => panel.title)).toEqual(['First', 'Second']);
+  });
+
   it('renders enabled, labelled draft controls without mutating the feature', () => {
     const input: HTMLTextAreaElement = fixture.nativeElement.querySelector('textarea.attribute-value');
     expect(input.value).toBe('old');

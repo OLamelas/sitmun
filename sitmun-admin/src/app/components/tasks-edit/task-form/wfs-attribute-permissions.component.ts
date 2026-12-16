@@ -1,16 +1,77 @@
+import {HttpClient} from '@angular/common/http';
 import {ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, inject} from '@angular/core';
 import {MatButtonModule} from '@angular/material/button';
 import {MAT_CHECKBOX_DEFAULT_OPTIONS, MatCheckboxModule} from '@angular/material/checkbox';
+import {MatDialog} from '@angular/material/dialog';
+import {MatIconModule} from '@angular/material/icon';
+import {MatTooltipModule} from '@angular/material/tooltip';
 import {ICellRendererAngularComp} from '@ag-grid-community/angular';
 import {ICellRendererParams, IHeaderParams} from '@ag-grid-community/core';
 import {IHeaderAngularComp} from '@ag-grid-community/angular';
 import {TranslatePipe, TranslateService} from '@ngx-translate/core';
-import {EMPTY, Subject, Subscription, catchError, defer, of, switchMap} from 'rxjs';
+import {EMPTY, Subject, Subscription, catchError, defer, firstValueFrom, of, switchMap} from 'rxjs';
 import {CartographyService} from '@app/domain';
 import {CartographyParameter} from '@app/domain/cartography/models/cartography-parameter.model';
 import {WfsAttributePolicy, WfsAttributeSchema, WfsPermissionRow, isCompatibleWfsPolicy, wfsPermissionRows, wfsPolicyFromRows} from '@app/domain/task/models/wfs-attribute-policy';
 import {WfsAttributeSchemaService} from '@app/services/wfs-attribute-schema.service';
+import {WfsFieldQueries, WfsPendingQuery, WfsQueryBinding, WfsQueryPanel, WfsQueryTask, compatibleWfsBindings, readWfsFieldQueries, readWfsPendingQueries, withoutPendingQuery, wfsConfigWith, wfsPanels, wfsQueryRows} from '@app/domain/task/models/wfs-field-queries';
 import {DataGridComponent} from '@app/frontend-gui/src/lib/data-grid/data-grid.component';
+import {WfsQueryDialogComponent} from './wfs-query-dialog.component';
+
+function newBindingId(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID() : `binding-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+type QueryCellParams = ICellRendererParams<WfsPermissionRow> & {
+  label: (row: WfsPermissionRow) => string;
+  enabled: (row: WfsPermissionRow) => boolean;
+  binding: (row: WfsPermissionRow) => WfsQueryBinding | undefined;
+  pending: (row: WfsPermissionRow) => WfsPendingQuery | undefined;
+  assign: (row: WfsPermissionRow) => void;
+  configure: (row: WfsPermissionRow) => void;
+  remove: (row: WfsPermissionRow) => void;
+  stop: (row: WfsPermissionRow) => void;
+};
+
+@Component({
+  selector: 'app-wfs-query-cell',
+  standalone: true,
+  imports: [MatButtonModule, MatIconModule, MatTooltipModule, TranslatePipe],
+  template: `
+    @if (params.data; as row) {
+      @if (params.binding(row); as binding) {
+        <span>{{ params.label(row) }}</span>
+        <button mat-icon-button type="button" [disabled]="!params.enabled(row)"
+          [attr.aria-label]="'wfsQuery.configure' | translate" [matTooltip]="'wfsQuery.configure' | translate"
+          (click)="$event.stopPropagation(); params.configure(row)"><mat-icon>edit</mat-icon></button>
+        <button mat-icon-button type="button" [disabled]="!params.enabled(row)"
+          [attr.aria-label]="'wfsQuery.removeQuery' | translate" [matTooltip]="'wfsQuery.removeQuery' | translate"
+          (click)="$event.stopPropagation(); params.remove(row)"><mat-icon>delete</mat-icon></button>
+      } @else if (params.pending(row)) {
+        <span>{{ params.label(row) }}</span>
+        <span role="status">{{ 'wfsQuery.pending' | translate }}</span>
+        <button mat-icon-button type="button" [disabled]="!params.enabled(row)"
+          [attr.aria-label]="'wfsQuery.configure' | translate" [matTooltip]="'wfsQuery.configure' | translate"
+          (click)="$event.stopPropagation(); params.configure(row)"><mat-icon>edit</mat-icon></button>
+        <button mat-icon-button type="button" [disabled]="!params.enabled(row)"
+          [attr.aria-label]="'wfsQuery.stopPending' | translate" [matTooltip]="'wfsQuery.stopPending' | translate"
+          (click)="$event.stopPropagation(); params.stop(row)"><mat-icon>delete</mat-icon></button>
+      } @else {
+        <button mat-icon-button type="button" [disabled]="!params.enabled(row)"
+          [attr.aria-label]="'wfsQuery.assign' | translate" [matTooltip]="'wfsQuery.assign' | translate"
+          (click)="$event.stopPropagation(); params.assign(row)">
+          <mat-icon fontSet="material-icons-round">add_circle_outline</mat-icon>
+        </button>
+      }
+    }
+  `
+})
+export class WfsQueryCellComponent implements ICellRendererAngularComp {
+  params!: QueryCellParams;
+  agInit(params: QueryCellParams): void { this.params = params; }
+  refresh(params: QueryCellParams): boolean { this.params = params; return true; }
+}
 
 type PermissionCellParams = ICellRendererParams<WfsPermissionRow> & {
   kind: 'editable' | 'visible' | 'generated';
@@ -129,7 +190,7 @@ export class WfsPermissionHeaderComponent implements IHeaderAngularComp, OnDestr
 @Component({
   selector: 'app-wfs-attribute-permissions',
   standalone: true,
-  imports: [TranslatePipe, MatButtonModule, MatCheckboxModule, DataGridComponent],
+  imports: [TranslatePipe, MatButtonModule, MatCheckboxModule, DataGridComponent, WfsQueryCellComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <p>{{ 'wfsAttributePolicy.help' | translate }}</p>
@@ -139,6 +200,30 @@ export class WfsPermissionHeaderComponent implements IHeaderAngularComp, OnDestr
     @if (loading) { <p role="status">{{ 'common.loading' | translate }}</p> }
     @if (error) { <p role="alert">{{ 'wfsAttributePolicy.loadError' | translate }}</p> }
     @if (incompatiblePolicy) { <p role="alert">{{ 'wfsAttributePolicy.incompatible' | translate }}</p> }
+    @if (queryConfigurationAvailable === false && cartographyId) {
+      <p role="status">{{ 'wfsQuery.saveLayerFirst' | translate }}</p>
+    }
+    @if (queryWarning) { <p role="alert">{{ ('wfsQuery.' + queryWarning) | translate }}</p> }
+    @if (queryError) { <p role="alert">{{ 'wfsQuery.catalogError' | translate }}</p> }
+    @if (crossTaskConflicts.length) {
+      <p role="alert">{{ 'wfsQuery.crossTaskConflict' | translate }} {{ crossTaskConflicts.join(', ') }}</p>
+    }
+    @if (fieldQueries && queryWarning && queryConfigurationAvailable) {
+      <button mat-button type="button" (click)="removeAllQueries()">{{ 'wfsQuery.removeConfiguration' | translate }}</button>
+      @if (config && (!schema || queryWarning === 'obsolete')) {
+        <ul>
+          @for (binding of config.bindings; track binding.id) {
+            @for (target of binding.result.targets; track target.targetField) {
+              <li><code>{{ target.targetField }}</code>
+                <button mat-button type="button" (click)="removeRowBindingByIdentity(target.targetField)">
+                  {{ 'wfsQuery.remove' | translate }}
+                </button>
+              </li>
+            }
+          }
+        </ul>
+      }
+    }
     @if (schema && !loading && !incompatiblePolicy) {
       @if (obsoleteAttributes.length) {
         <p>{{ 'wfsAttributePolicy.obsolete' | translate }}</p>
@@ -161,24 +246,62 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
   @Input() formats: readonly {value: string; description: string}[] = [];
   @Input() policy: unknown;
   @Input() autoLoadSavedPolicy = false;
+  @Input() queryConfigurationAvailable?: boolean;
+  @Input() fieldQueries: unknown;
+  @Input() pendingQueries?: WfsPendingQuery[];
   @Output() readonly policyChange = new EventEmitter<WfsAttributePolicy>();
+  @Output() readonly fieldQueriesChange = new EventEmitter<WfsFieldQueries | null>();
+  @Output() readonly pendingQueriesChange = new EventEmitter<WfsPendingQuery[]>();
+  private readonly http = inject(HttpClient);
   private readonly cartographies = inject(CartographyService);
   private readonly translate = inject(TranslateService);
+  private readonly dialog = inject(MatDialog);
   private readonly schemas = inject(WfsAttributeSchemaService);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private revision = 0;
   private metadataSubscription?: Subscription;
   private schemaSubscription?: Subscription;
   private parameters: CartographyParameter[] = [];
+  private queryTasks?: WfsQueryTask[];
+  private queryLoading = false;
   schema?: WfsAttributeSchema;
   rows: WfsPermissionRow[] = [];
   loading = false;
   error = false;
   incompatiblePolicy = false;
+  queryError = false;
+  crossTaskConflicts: string[] = [];
   readonly refresh = new Subject<boolean>();
   readonly getRows = () => of(this.rows);
   columns = this.createColumns();
 
+  get config(): WfsFieldQueries | undefined { return readWfsFieldQueries(this.fieldQueries); }
+  get panels(): WfsQueryPanel[] { return wfsPanels(this.config); }
+  private get pending(): WfsPendingQuery[] { return readWfsPendingQueries(this.pendingQueries); }
+  get canConfigureQueries(): boolean {
+    const config = this.config;
+    return !!this.schema && (!this.fieldQueries ||
+      config?.cartographyId === this.cartographyId && config.featureType === this.schema.featureType);
+  }
+
+  get queryWarning(): string | undefined {
+    if (!this.fieldQueries) return undefined;
+    const config = this.config;
+    if (!config || config.cartographyId !== this.cartographyId || this.schema && config.featureType !== this.schema.featureType) return 'stale';
+    if (this.error) return 'schemaUnavailable';
+    if (!compatibleWfsBindings(config.bindings)) return 'conflict';
+    if (this.schema && config.bindings.some((binding) => {
+      const fields = wfsQueryRows(this.schema!, this.rows);
+      return !binding.result.targets.every((target) => fields.some((row) =>
+        row.identity === target.targetField && row.editable && !row.generated)) ||
+        binding.inputs.some((input) => input.fromField && !fields.some((row) => row.identity === input.fromField));
+    })) return 'obsolete';
+    const ids = [...config.bindings.map((binding) => binding.queryTaskId),
+      ...this.panels.flatMap((panel) => [panel.left.queryTaskId, panel.right.queryTaskId])];
+    const actionIds = this.panels.flatMap((panel) => panel.actions ?? []).map((action) => action.taskId);
+    if (new Set(actionIds).size !== actionIds.length) return 'conflict';
+    return this.queryTasks && ids.some((id) => !this.queryTasks?.some((item) => item.id === id)) ? 'obsolete' : undefined;
+  }
   get obsoleteAttributes(): string[] {
     if (!this.schema || !isCompatibleWfsPolicy(this.policy, this.schema)) return [];
     return [...new Set([...(this.policy.obsoleteAttributes ?? []), ...(this.policy.version === 2 ? this.policy.obsoleteHiddenAttributes ?? [] : []),
@@ -193,7 +316,11 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
         this.sortRows();
         this.refresh.next(true);
       }
-      if (changes['formats']) this.columns = this.createColumns();
+      if (changes['formats'] || changes['queryConfigurationAvailable']) this.columns = this.createColumns();
+      if (changes['fieldQueries'] || changes['pendingQueries']) this.refresh.next(true);
+      if (changes['fieldQueries'] && this.fieldQueries && this.queryConfigurationAvailable && !this.queryTasks) {
+        void this.loadQueryCatalog();
+      }
       return;
     }
     this.revision++;
@@ -204,6 +331,10 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
     this.loading = false;
     this.error = false;
     this.incompatiblePolicy = false;
+    this.queryTasks = undefined;
+    this.queryError = false;
+    this.crossTaskConflicts = [];
+    this.queryLoading = false;
     this.columns = this.createColumns();
     this.schemaSubscription?.unsubscribe();
     this.schemaSubscription = this.schemas.state$.subscribe((state) => {
@@ -221,6 +352,7 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
     });
     const openingTask = changes['cartographyId']?.firstChange || !!changes['taskContext'];
     if (openingTask && this.autoLoadSavedPolicy) void this.load();
+    if (this.cartographyId && this.fieldQueries) void this.loadQueryCatalog();
   }
 
   ngOnDestroy(): void {
@@ -324,10 +456,176 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
         return this.formats.find((item) => item.value === (format || 'AUTO'))?.description || format || '';
       }},
       {...readOnly('wfsAttributePolicy.order', 'order'), valueGetter: ({data}: {data?: WfsPermissionRow}) =>
-        data ? this.presentation(data)?.order ?? '' : ''}
+        data ? this.presentation(data)?.order ?? '' : ''},
+      {...readOnly('wfsQuery.linked', 'query'), minWidth: 150, cellRenderer: WfsQueryCellComponent, filter: false,
+        cellRendererParams: {
+          label: (row: WfsPermissionRow) => this.queryLabel(row),
+          enabled: (row: WfsPermissionRow) => this.canEditQueryRow(row),
+          binding: (row: WfsPermissionRow) => this.queryBinding(row),
+          pending: (row: WfsPermissionRow) => this.pendingQuery(row),
+          assign: (row: WfsPermissionRow) => void this.assignQuery(row),
+          configure: (row: WfsPermissionRow) => void this.configureQuery(row),
+          remove: (row: WfsPermissionRow) => this.removeRowBinding(row),
+          stop: (row: WfsPermissionRow) => this.stopPending(row)
+        }}
     ];
   }
 
+  private canEditQueryRow(row: WfsPermissionRow): boolean {
+    return this.queryConfigurationAvailable === true && this.canConfigureQueries && !this.queryLoading
+      && (!!this.pendingQuery(row) || this.queryBinding(row) !== undefined
+        || wfsQueryRows(this.schema!, this.rows).some((field) => field.identity === row.identity));
+  }
+
+  queryBinding(row: WfsPermissionRow): WfsQueryBinding | undefined {
+    return this.config?.bindings.find((item) =>
+      item.result.targets.some((target) => target.targetField === row.identity));
+  }
+
+  pendingQuery(row: WfsPermissionRow): WfsPendingQuery | undefined {
+    return this.pending.find((item) => item.field === row.identity);
+  }
+
+  queryLabel(row: WfsPermissionRow): string {
+    const binding = this.queryBinding(row);
+    if (binding) return this.queryTasks?.find((task) => task.id === binding.queryTaskId)?.name ?? `#${binding.queryTaskId}`;
+    const pending = this.pendingQuery(row);
+    if (pending) return pending.taskName;
+    return this.translate.instant('wfsQuery.assign');
+  }
+
+  private async loadQueryCatalog(): Promise<WfsQueryTask[] | undefined> {
+    if (this.queryTasks) return this.queryTasks;
+    if (this.queryLoading) return undefined;
+    const revision = this.revision;
+    this.queryLoading = true;
+    this.queryError = false;
+    try {
+      const catalog = await firstValueFrom(this.http.get<WfsQueryTask[]>(
+        this.cartographies.resourceService.getResourceUrl('wfs-query-catalog')));
+      if (revision !== this.revision) return undefined;
+      this.queryTasks = catalog;
+      if (this.schema && this.cartographyId && this.fieldQueries) {
+        void this.loadCrossTaskConflicts(revision, this.cartographyId, this.schema.featureType);
+      }
+      return catalog;
+    } catch {
+      if (revision === this.revision) this.queryError = true;
+      return undefined;
+    } finally {
+      if (revision === this.revision) {
+        this.queryLoading = false;
+        this.refresh.next(true);
+        this.changeDetector.markForCheck();
+      }
+    }
+  }
+
+  private async loadCrossTaskConflicts(revision: number, cartography: number, featureType: string): Promise<void> {
+    try {
+      const url = this.cartographies.resourceService.getResourceUrl(`cartographies/${cartography}/wfs-query-conflicts`);
+      const conflicts = await firstValueFrom(this.http.get<string[]>(url, {params: {featureType}}));
+      if (revision === this.revision) {
+        this.crossTaskConflicts = conflicts;
+        this.changeDetector.markForCheck();
+      }
+    } catch {
+      // The saved configuration remains editable when this advisory check is unavailable.
+    }
+  }
+
+  private configWith(bindings: WfsQueryBinding[], panels: WfsQueryPanel[]): WfsFieldQueries | null {
+    const featureType = this.schema?.featureType ?? this.config?.featureType;
+    return wfsConfigWith(this.cartographyId, featureType, bindings, panels);
+  }
+
+  /** Assignment and task replacement share the complete query configuration dialog. */
+  async assignQuery(row: WfsPermissionRow): Promise<void> {
+    await this.openBindingDialog(row);
+  }
+
+  async configureQuery(row: WfsPermissionRow): Promise<void> {
+    await this.openBindingDialog(row);
+  }
+
+  private async openBindingDialog(row: WfsPermissionRow): Promise<void> {
+    if (!this.canEditQueryRow(row)) return;
+    const revision = this.revision;
+    const schema = this.schema!;
+    const tasks = await this.loadQueryCatalog();
+    if (!tasks || this.revision !== revision || this.schema !== schema || !this.queryConfigurationAvailable) return;
+    const originalRaw = this.fieldQueries;
+    const original = this.config;
+    const pending = this.pendingQuery(row);
+    const existing = this.queryBinding(row);
+    const binding: WfsQueryBinding = existing ?? {
+      id: newBindingId(),
+      queryTaskId: pending?.queryTaskId ?? 0,
+      inputs: [],
+      trigger: {mode: 'manual'},
+      result: {mode: 'select', itemsPath: '', labelPath: '',
+        targets: [{targetField: row.identity, valuePath: ''}]}
+    };
+    const fields = wfsQueryRows(schema, this.rows);
+    const targets = fields.filter((field) => field.editable && !field.generated);
+    const geometries = schema.attributes.filter((field) => field.geometry);
+    const point = geometries.length === 1 && geometries[0].type.endsWith('}PointPropertyType');
+    const data = {kind: 'binding' as const, row, binding, lockTask: !!pending,
+      others: (original?.bindings ?? []).filter((item) => item.id !== binding.id), fields, targets, tasks, point};
+    const dialog = this.dialog.open(WfsQueryDialogComponent, {data, width: '46rem'});
+    const result = await firstValueFrom(dialog.afterClosed());
+    if (!result?.binding || this.revision !== revision || this.fieldQueries !== originalRaw ||
+        !this.queryConfigurationAvailable) return;
+    const bindings = [...(original?.bindings ?? []).filter((item) => item.id !== binding.id), result.binding];
+    this.emitQueries(this.configWith(bindings, this.panels));
+    if (pending) this.emitPending(withoutPendingQuery(this.pending, row.identity));
+  }
+
+  removeRowBinding(row: WfsPermissionRow): void {
+    const original = this.config;
+    const binding = this.queryBinding(row);
+    if (!original || !binding) return;
+    const targets = binding.result.targets.filter((target) => target.targetField !== row.identity);
+    const bindings = targets.length
+      ? original.bindings.map((item) => item.id === binding.id
+        ? {...item, result: {...item.result, targets}} : item)
+      : original.bindings.filter((item) => item.id !== binding.id);
+    this.emitQueries(this.configWith(bindings, this.panels));
+  }
+
+  removeRowBindingByIdentity(identity: string): void {
+    const row = this.rows.find((item) => item.identity === identity);
+    if (row) this.removeRowBinding(row);
+  }
+
+  stopPending(row: WfsPermissionRow): void {
+    if (!this.pendingQuery(row)) return;
+    this.emitPending(withoutPendingQuery(this.pending, row.identity));
+  }
+
+  removeAllQueries(): void {
+    this.emitQueries(this.configWith([], this.panels));
+    if (this.pending.length) this.emitPending([]);
+  }
+
+  removeQuery(index: number): void {
+    const config = this.config;
+    if (!config) return;
+    const bindings = config.bindings.filter((_binding, current) => current !== index);
+    this.emitQueries(this.configWith(bindings, this.panels));
+  }
+
+  private emitQueries(config: WfsFieldQueries | null): void {
+    this.fieldQueries = config;
+    this.fieldQueriesChange.emit(config);
+    this.refresh.next(true);
+  }
+
+  private emitPending(pending: WfsPendingQuery[]): void {
+    this.pendingQueries = pending;
+    this.pendingQueriesChange.emit(pending);
+    this.refresh.next(true);
+  }
 
   toggle(row: WfsPermissionRow, editable: boolean): void {
     this.setPermission(row, 'editable', editable);

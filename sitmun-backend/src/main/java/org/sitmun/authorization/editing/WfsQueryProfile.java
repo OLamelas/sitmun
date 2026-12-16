@@ -3,11 +3,13 @@ package org.sitmun.authorization.editing;
 import static org.sitmun.domain.DomainConstants.Tasks.*;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.IntFunction;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.sitmun.authorization.client.dto.TaskDto;
 import org.sitmun.domain.cartography.Cartography;
@@ -42,9 +44,10 @@ public class WfsQueryProfile {
   public WfsFieldQueries publish(Cartography layer, Collection<Task> tasks, Map<String, TaskDto> published,
       WfsAttributeSchema schema, WfsAttributePolicy policy) {
     var config = resolve(layer, tasks, schema, policy, id -> authorizedQuery(tasks, published, id));
-    if (config == null || config.panel() == null || config.panel().actions() == null) return config;
-    return new WfsFieldQueries(config.version(), config.cartographyId(), config.featureType(), config.bindings(),
-        config.panel().withActions(config.panel().actions().stream().map(WfsFieldQueries.Action::viewerDescriptor).toList()));
+    if (config == null) return null;
+    List<WfsFieldQueries.Panel> viewerPanels = config.effectivePanels().stream().map(panel -> panel.actions() == null ? panel
+        : panel.withActions(panel.actions().stream().map(WfsFieldQueries.Action::viewerDescriptor).toList())).toList();
+    return config.withPanels(viewerPanels);
   }
 
   WfsFieldQueries resolve(Cartography layer, Collection<Task> tasks, WfsAttributeSchema schema, WfsAttributePolicy policy,
@@ -60,24 +63,30 @@ public class WfsQueryProfile {
       for (var binding : config.bindings()) {
         if (valid(() -> validation.binding(binding, schema, policy, lookup))) bindings.add(binding);
       }
-      if (config.panel() != null && valid(() -> validation.panel(config.panel(), schema, policy, lookup))) {
-        panels.add(config.panel());
+      for (WfsFieldQueries.Panel panel : config.effectivePanels()) {
+        if (valid(() -> validation.panel(panel, schema, policy, lookup))) panels.add(panel);
       }
     }
     var active = WfsQueryDependencies.active(bindings);
     var disabledTargets = bindings.stream().filter(b -> !WfsQueryDependencies.containsBehavior(b, active))
         .flatMap(b -> b.result().targets().stream()).map(WfsFieldQueries.Target::targetField).toList();
-    var panel = panels.size() == 1 ? panels.iterator().next() : null;
-    if (panel != null && List.of(panel.left(), panel.right()).stream().flatMap(s -> s.inputs().stream())
-        .anyMatch(i -> i.fromField() != null && disabledTargets.contains(i.fromField()))) panel = null;
-    if (panel != null && panel.actions() != null) {
-      var activeActions = panel.actions().stream().filter(action -> valid(() -> validation.action(action, schema, policy,
-          lookup, id -> tasks.stream().filter(t -> Objects.equals(t.getId(), id))
-              .findFirst().map(actionTasks::describe).orElse(null)))).toList();
-      // Only publish actions whose authorization and reconciliation can be evaluated in this profile.
-      panel = panel.withActions(activeActions);
-    }
-    return active.isEmpty() && panel == null ? null : new WfsFieldQueries(2, layer.getId(), schema.featureType(), active, panel);
+    HashSet<Integer> actionIds = new HashSet<>();
+    List<WfsFieldQueries.Panel> activePanels = panels.stream().filter(panel ->
+        Stream.of(panel.left(), panel.right()).flatMap(source -> source.inputs().stream())
+            .noneMatch(input -> input.fromField() != null && disabledTargets.contains(input.fromField())))
+        .map(panel -> {
+          if (panel.actions() == null) return panel;
+          List<WfsFieldQueries.Action> actions = panel.actions().stream().filter(action -> action != null
+              && !actionIds.contains(action.taskId())
+              && valid(() -> validation.action(panel, action, schema, policy, lookup,
+                  id -> tasks.stream().filter(t -> Objects.equals(t.getId(), id))
+                      .findFirst().map(actionTasks::describe).orElse(null)))
+              && actionIds.add(action.taskId())).toList();
+          // Only publish actions whose authorization and reconciliation can be evaluated in this profile.
+          return panel.withActions(actions);
+        }).toList();
+    return active.isEmpty() && activePanels.isEmpty() ? null
+        : new WfsFieldQueries(2, layer.getId(), schema.featureType(), active, activePanels, null);
   }
 
   private WfsQueryTaskContract.Query authorizedQuery(Collection<Task> tasks, Map<String, TaskDto> published, int id) {

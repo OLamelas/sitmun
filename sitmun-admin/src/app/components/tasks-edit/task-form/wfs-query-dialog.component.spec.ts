@@ -1,10 +1,13 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {By} from '@angular/platform-browser';
 import {MAT_DIALOG_DATA, MatDialogModule, MatDialogRef} from '@angular/material/dialog';
+import {By} from '@angular/platform-browser';
 import {NoopAnimationsModule} from '@angular/platform-browser/animations';
+
 import {provideTranslateService} from '@ngx-translate/core';
+
 import {WfsPermissionRow} from '@app/domain/task/models/wfs-attribute-policy';
 import {WfsQueryBinding, WfsQueryTask} from '@app/domain/task/models/wfs-field-queries';
+
 import {WfsQueryDialogComponent} from './wfs-query-dialog.component';
 
 const row = (identity: string, editable = true): WfsPermissionRow => {
@@ -44,6 +47,14 @@ describe('WFS query behaviour dialog', () => {
     expect(fixture.debugElement.queryAll(By.css('app-wfs-query-source-editor mat-select'))).toHaveLength(2);
   });
 
+  it('locks a query task chosen through a pending assignment', () => {
+    const {fixture} = create({...bindingData(), lockTask: true});
+    const component = fixture.componentInstance;
+    expect(component.lockTask).toBe(true);
+    expect(component.fixedTask(component.binding!)).toBe(task);
+    expect(fixture.debugElement.query(By.css('app-wfs-query-source-editor input[readonly]'))).not.toBeNull();
+  });
+
   it('keeps edits local until apply and validates all configured destinations', () => {
     const {fixture, close} = create(bindingData({...draft, result: {...draft.result, targets: []}}));
     const component = fixture.componentInstance;
@@ -77,5 +88,121 @@ describe('WFS query behaviour dialog', () => {
     expect(fixture.componentInstance.binding).toBeUndefined();
     expect(fixture.componentInstance.panel?.title).toBe('Compare');
     expect(fixture.nativeElement.textContent).toContain('wfsQuery.panel');
+  });
+
+  it('applies the housing insert with a composite reference and fields outside the displayed columns', () => {
+    const ref = '{rc.pc1}{rc.pc2}{rc.car}{rc.cc1}{rc.cc2}';
+    const panel = {title: 'Habitatges', left: {...source(), label: 'Cadastre', queryTaskId: 5,
+      itemsPath: 'lrcdnp.rcdnp', keyPath: ref, columns: [{label: 'RC', path: ref}]},
+    right: {...source(), label: 'BDD', queryTaskId: 6, keyPath: 'ref_cat',
+      columns: [{label: 'RC', path: 'ref_cat'}]},
+    actions: [{label: 'Insereix', taskId: 7, source: 'left', maxItems: 50, parameters: {RC: ref, TP: 'debi.luso', SF: 'debi.sfc'}}]};
+    const tasks = [{...task, parameters: []}, {...task, id: 6, scope: 'SQL', parameters: []}];
+    const writeTasks = [{id: 7, name: 'Insert viviendas', parameters: ['RC', 'TP', 'SF'].map((name) =>
+      ({name, dataType: name === 'SF' ? 'integer' : 'string', required: true}))}];
+    const pending = {...panel, actions: [{...panel.actions[0], parameters: {RC: ref}}]};
+    const {fixture, close} = create({kind: 'panel', panel: pending, fields: [], tasks, point: false, writeTasks});
+    const host: HTMLElement = fixture.nativeElement;
+    const paths = host.querySelectorAll<HTMLInputElement>('app-wfs-query-action-editor input[role="combobox"]');
+    const apply = host.querySelector<HTMLButtonElement>('mat-dialog-actions button:last-child')!;
+
+    expect(apply.disabled).toBe(true);
+    for (const [index, path] of ['debi.luso', 'debi.sfc'].entries()) {
+      paths[index + 1].value = path;
+      paths[index + 1].dispatchEvent(new Event('input', {bubbles: true}));
+    }
+    fixture.detectChanges();
+    expect(fixture.componentInstance.issue()).toBeUndefined();
+    expect(apply.disabled).toBe(false);
+    apply.click();
+    expect(close).toHaveBeenCalledWith({panel: {...panel, trigger: {mode: 'manual'}}});
+  });
+
+  it('requires both comparison sources before applying the panel', () => {
+    const {fixture} = create({kind: 'panel', fields: [row('{urn:a}name')], tasks: [task], point: false, writeTasks: []});
+    const component = fixture.componentInstance;
+    expect(component.issue()).toBe('invalidPanel');
+    expect(fixture.nativeElement.querySelector('mat-dialog-actions [disabled]')).not.toBeNull(); // apply disabled
+    expect(fixture.debugElement.queryAll(By.css('app-wfs-query-source-editor mat-select'))).toHaveLength(2); // sources selectable
+  });
+
+  it('never offers removal for row bindings', () => {
+    expect(create(bindingData()).fixture.nativeElement.textContent).not.toContain('wfsQuery.remove');
+  });
+
+  it('offers removal for an existing comparison panel', () => {
+    const panel = {title: 'Comparison', left: source(), right: source()};
+    expect(create({kind: 'panel', panel, fields: [], tasks: [], point: false, writeTasks: []})
+      .fixture.nativeElement.textContent).toContain('wfsQuery.remove');
+  });
+
+  it('requires a watched field for an automatic panel trigger', () => {
+    const validSource = () => ({label: 'Source', queryTaskId: 5,
+      inputs: [{parameter: 'q', fromField: '{urn:a}code'}], itemsPath: 'items', keyPath: 'id',
+      columns: [{label: 'ID', path: 'id'}]});
+    const panel = {title: 'Subdivisions', trigger: {mode: 'onDependencyChange' as const, watchFields: [] as string[]},
+      left: validSource(), right: validSource()};
+    const {fixture} = create({kind: 'panel', panel, others: [],
+      fields: [row('{urn:a}name'), row('{urn:a}code')], tasks: [task], point: false, writeTasks: []});
+    const component = fixture.componentInstance;
+    expect(component.issue()).toBe('invalidTrigger');
+    component.watchPanelField(component.panel!, '{urn:a}code', true);
+    expect(component.issue()).toBeUndefined();
+  });
+
+  it('fills the panel label and watched inputs from the chosen task and its mappings', () => {
+    const panel = {title: '', left: source(), right: source()};
+    const {fixture} = create({kind: 'panel', panel, fields: [row('{urn:a}name'), row('{urn:a}code')],
+      tasks: [task], point: false, writeTasks: []});
+    const component = fixture.componentInstance;
+    const editors = fixture.debugElement.queryAll(By.css('app-wfs-query-source-editor'))
+      .map((editor) => editor.componentInstance);
+    editors[0].setTask(5);
+    editors[1].setTask(5);
+    fixture.detectChanges();
+    expect(component.panel?.left.label).toBe('Cens');
+    expect(component.panel?.title).toBe('Cens / Cens');
+    component.setPanelTrigger(component.panel!, 'onDependencyChange');
+    expect(component.panel?.trigger?.watchFields).toEqual([]);
+    editors[0].setInput('q', '{urn:a}code');
+    fixture.detectChanges();
+    expect(component.panel?.trigger?.watchFields).toEqual(['{urn:a}code']);
+  });
+
+  it('derives the panel key and column label from the first column path', () => {
+    const panel = {title: '', left: source(), right: source()};
+    const {fixture} = create({kind: 'panel', panel, fields: [], tasks: [task], point: false, writeTasks: []});
+    const component = fixture.componentInstance;
+    component.setColumnPath(component.panel!.left, component.panel!.left.columns[0], 'adreca.nom');
+    expect(component.panel!.left.columns[0].label).toBe('nom');
+    expect(component.panel!.left.keyPath).toBe('adreca.nom');
+    component.setKeyPath(component.panel!.right, 'id');
+    expect(component.panel!.right.columns[0].path).toBe('id');
+    expect(component.panel!.right.columns[0].label).toBe('id');
+  });
+
+  it('rejects slash-separated source paths and accepts dot and composite keys', () => {
+    const validSource = () => ({label: 'Source', queryTaskId: 5, inputs: [], itemsPath: 'items',
+      keyPath: 'rcdnp/rc', columns: [{label: 'ID', path: 'id'}]});
+    const panel = {title: 'Comparison', left: validSource(), right: validSource()};
+    const simpleTask = {...task, parameters: []};
+    const {fixture} = create({kind: 'panel', panel, others: [], fields: [], tasks: [simpleTask], point: false, writeTasks: []});
+    const component = fixture.componentInstance;
+    expect(component.issue()).toBe('invalidPanel');
+    component.panel!.left.keyPath = 'rcdnp.rc';
+    component.panel!.right.keyPath = 'rcdnp.rc';
+    expect(component.issue()).toBeUndefined();
+    component.panel!.left.keyPath = '{rc.pc1}{rc.pc2}{rc.car}';
+    expect(component.issue()).toBeUndefined();
+    component.panel!.left.keyPath = '{rc.pc1';
+    expect(component.issue()).toBe('invalidPanel');
+  });
+
+  it('shows the comparison trigger before the source configuration', () => {
+    const {fixture} = create({kind: 'panel', fields: [], tasks: [task], point: false, writeTasks: []});
+    const labels = fixture.debugElement.queryAll(By.css('mat-label'))
+      .map((label) => label.nativeElement.textContent.trim());
+    expect(labels.indexOf('wfsQuery.panelTrigger')).toBeGreaterThanOrEqual(0);
+    expect(labels.indexOf('wfsQuery.panelTrigger')).toBeLessThan(labels.indexOf('wfsQuery.task'));
   });
 });

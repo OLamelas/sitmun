@@ -217,8 +217,19 @@
             [taskContext]="entityForm"
             [formats]="codeList('cartographyParameter.format')"
             [policy]="entityForm.get('wfsAttributePolicy').value"
+            [queryConfigurationAvailable]="queryConfigurationAvailable"
+            [fieldQueries]="entityForm.get('wfsFieldQueries').value"
+            [pendingQueries]="entityForm.get('pendingWfsQueries').value"
             [autoLoadSavedPolicy]="!isNewOrDuplicated() && entityForm.get('wfsAttributePolicy').value != null"
+            (fieldQueriesChange)="entityForm.get('wfsFieldQueries').setValue($event); entityForm.markAsDirty()"
+            (pendingQueriesChange)="entityForm.get('pendingWfsQueries').setValue($event); entityForm.markAsDirty()"
             (policyChange)="entityForm.get('wfsAttributePolicy').setValue($event); entityForm.markAsDirty()" />
+          @if (hasPendingWfsQueries) {
+            <p role="alert">{{ 'wfsQuery.pendingSaveBlocked' | translate:{fields: pendingWfsQuerySummary} }}</p>
+            <button mat-button type="button" (click)="clearPendingWfsQueries()">
+              {{ 'wfsQuery.clearPending' | translate }}
+            </button>
+          }
         }
         @if (dataLoaded && isDBEditionScope()) {
           <app-relation-grid
@@ -288,6 +299,22 @@
           </mat-card-content>
         </mat-card>
       </ng-template>
+    </mat-tab>
+  }
+  @if (isCartographyEditionScope()) {
+    <mat-tab label="{{ 'entity.task.edition.auxiliaryPanels' | translate }}">
+      <mat-card appearance="outlined" class="sitmun-mat-card-margin">
+        <mat-card-content>
+          @if (dataLoaded) {
+            <app-wfs-query-panels
+              [cartographyId]="entityForm.get('cartographyId').value"
+              [policy]="entityForm.get('wfsAttributePolicy').value"
+              [fieldQueries]="entityForm.get('wfsFieldQueries').value"
+              [queryConfigurationAvailable]="queryConfigurationAvailable"
+              (fieldQueriesChange)="entityForm.get('wfsFieldQueries').setValue($event); entityForm.markAsDirty()" />
+          }
+        </mat-card-content>
+      </mat-card>
     </mat-tab>
   }
 </mat-tab-group>

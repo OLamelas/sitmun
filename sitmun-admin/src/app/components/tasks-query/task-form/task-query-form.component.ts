@@ -162,7 +162,6 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
    */
   protected readonly TaskParameterType = TaskParameterType;
   protected systemVariables: Map<string, string> = new Map();
-  protected sqlParameters: Array<Record<string, unknown>> | null = null;
   protected sqlProblems: string[] = [];
   protected sqlTestError = '';
   protected sqlTestResult: { runs?: Array<Record<string, unknown>> } | null = null;
@@ -444,7 +443,6 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
         validators: [Validators.required],
         nonNullable: true
       }),
-      wfsReadOnly: new FormControl(this.entityToEdit.properties?.['wfsReadOnly'] === true, {nonNullable: true}),
       wfsWriteEnabled: new FormControl(this.entityToEdit.properties?.['wfsWriteEnabled'] === true, {nonNullable: true}),
       connectionId: new FormControl(this.entityToEdit.connectionId, {
         validators: [Validators.required],
@@ -529,7 +527,9 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
   createObject(id: number = null): Task {
     let safeToEdit = TaskProjection.fromObject(this.entityToEdit);
     const { authenticationMode, user, password, apiKeyType, apiKeyKeyName, apiKeyHeaderValue, scope, command,
-      mimeType, filename, wfsReadOnly, wfsWriteEnabled, ...mainFormValues } = this.entityForm.getRawValue();
+      mimeType, filename, wfsWriteEnabled, ...mainFormValues } = this.entityForm.getRawValue();
+    const sql = this.isSqlQueryScope();
+    const write = sql && wfsWriteEnabled === true;
     const isHeader = apiKeyType === 'X-API-Key' && apiKeyKeyName && apiKeyHeaderValue;
     const isCookie = apiKeyType === 'Cookie' && apiKeyKeyName && apiKeyHeaderValue;
     const isQueryParam = apiKeyType === 'QueryParam' && apiKeyKeyName && apiKeyHeaderValue;
@@ -558,14 +558,21 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
           .withHeaders(headers)
            .withQueryParams(queryParams)
            .build(),
-          ...(this.isWebApiQueryScope() && (wfsReadOnly || this.entityToEdit.properties?.['wfsReadOnly'] !== undefined)
-            ? {wfsReadOnly} : {}),
-          ...(this.isSqlQueryScope() && (wfsWriteEnabled || this.entityToEdit.properties?.['wfsWriteEnabled'] !== undefined)
-            ? {wfsWriteEnabled} : {}),
+           ...(write || this.entityToEdit.properties?.['wfsWriteEnabled'] !== undefined
+             ? {wfsWriteEnabled: write} : {}),
         }
       }
     );
-    return Task.fromObject(safeToEdit);
+    const task = Task.fromObject(safeToEdit);
+    if (sql) {
+      task.connection = this.connectionService.createProxy(mainFormValues.connectionId);
+      if (this.hasParameterChanges()) {
+        task.properties = TaskPropertiesContract.withParameters(
+          task.properties, this.ensureSqlParameters().map(row => TaskQueryParameter.fromObject(row))
+        );
+      }
+    }
+    return task;
   }
 
   /**
@@ -732,9 +739,14 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
    */
   override async createEntity(): Promise<number> {
     const entityToCreate = this.createObject();
+    const sql = this.isSqlQueryScope();
+    if (sql) {
+      entityToCreate.type = this.taskType;
+    }
     const entityCreated = await firstValueFrom(this.taskService.create(entityToCreate));
-    // Set immutable relationship
-    await firstValueFrom(entityCreated.updateRelationEx("type", this.taskType));
+    if (!sql) {
+      await firstValueFrom(entityCreated.updateRelationEx("type", this.taskType));
+    }
     const proxyGroup = this.taskGroupService.createProxy(this.entityForm.get('taskGroupId')?.value);
     await firstValueFrom(entityCreated.updateRelationEx("group", proxyGroup));
     return entityCreated.id;
@@ -763,11 +775,13 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
    */
   override async updateDataRelated(_isDuplicated: boolean) {
     await this.saveTranslations(this.entityToEdit);
-    const connectionId = this.entityForm.get('connectionId')?.value
-    if (typeof connectionId === 'number') {
-      await firstValueFrom(this.entityToEdit.updateRelationEx("connection", this.connectionService.createProxy(connectionId)));
-    } else {
-      await firstValueFrom(this.entityToEdit.deleteAllRelation("connection"));
+    if (!this.isSqlQueryScope()) {
+      const connectionId = this.entityForm.get('connectionId')?.value;
+      if (typeof connectionId === 'number') {
+        await firstValueFrom(this.entityToEdit.updateRelationEx("connection", this.connectionService.createProxy(connectionId)));
+      } else {
+        await firstValueFrom(this.entityToEdit.deleteAllRelation("connection"));
+      }
     }
     const cartographyId = this.entityForm.get('cartographyId')?.value
     if (typeof cartographyId === 'number') {
@@ -777,12 +791,27 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
     }
   }
 
+  override async saveEntity(): Promise<void> {
+    if (this.isSqlQueryScope()) {
+      this.parametersGrid?.dataGrid?.gridApi?.stopEditing();
+      if (!this.isNewOrDuplicated() && !this.entityForm.dirty && this.hasParameterChanges()) {
+        await this.updateEntity();
+      }
+    }
+    await super.saveEntity();
+  }
+
+  private hasParameterChanges(): boolean {
+    const grid = this.parametersGrid?.dataGrid;
+    return !!grid && (grid.changeCounter > 0 || grid.someStatusHasChanged || grid.someStatusHasChangedToDelete);
+  }
+
   override canSave(): boolean {
-    return this.sqlSaveAllowed(super.canSave());
+    return super.canSave() && this.getMissingCommandParameterNames().length === 0;
   }
 
   override get canSaveEntity(): boolean {
-    return this.sqlSaveAllowed(super.canSaveEntity);
+    return super.canSaveEntity && this.canSave();
   }
 
   ngAfterViewChecked(): void {
@@ -944,7 +973,13 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
         const originalParameters = TaskPropertiesContract.getParameters(this.entityToEdit?.properties);
         if (originalParameters.length > 0) {
           const parameters = originalParameters.map((parameter) => {
-            const row = TaskQueryParameter.fromObject(parameter);
+            const row = TaskQueryParameter.fromObject(this.isSqlQueryScope()
+              ? { ...parameter, name: this.parameterName(parameter) }
+              : parameter);
+            if (this.isSqlQueryScope() && row.optional === undefined && row.required === false
+                && !row.provided && !String(row.value ?? '').trim()) {
+              row.optional = true;
+            }
             this.applyDerivedRequired(row as unknown as Record<string, unknown>);
             return row;
           });
@@ -953,6 +988,9 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
         return of<TaskQueryParameter[]>([])
       })
       .withRelationsUpdater(async (parameters: (TaskQueryParameter & Status)[]) => {
+        if (this.isSqlQueryScope()) {
+          return; // SQL parameters are saved with the command.
+        }
         const parametersToSave = parameters
           .filter(canKeepOrUpdate)
           .map(value => TaskQueryParameter.fromObject(value));
@@ -1056,7 +1094,7 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
     if (!this.codeValues?.queryTaskScope || !this.isSqlQueryScope()) {
       return;
     }
-    this.ensureSqlParameters().forEach((parameter) => this.applyDerivedRequired(parameter));
+    this.sqlParametersFromGrid()?.forEach((parameter) => this.applyDerivedRequired(parameter));
     const gridApi = this.parametersGrid?.dataGrid?.gridApi;
     if (gridApi && !gridApi.isDestroyed?.()) {
       gridApi.refreshCells();
@@ -1166,6 +1204,12 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
   }
 
   private getMissingCommandParameterNames(): string[] {
+    if (this.codeValues?.queryTaskScope && this.isSqlQueryScope()) {
+      const missing = this.currentSqlScan().violations
+        .filter(violation => violation.code === 'UNDECLARED' && violation.name !== null)
+        .map(violation => violation.name);
+      return [...new Set(missing)].sort(compareNullableString);
+    }
     const declaredParameters = new Set(this.getCurrentParameters()
       .map((parameter) => this.parameterName(parameter))
       .filter((parameterName) => parameterName.length > 0));
@@ -1193,7 +1237,7 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
 
   private getCurrentParameters(): Record<string, unknown>[] {
     if (this.codeValues?.queryTaskScope && this.isSqlQueryScope()) {
-      return this.ensureSqlParameters().filter((parameter) => parameter['status'] !== 'pendingDelete');
+      return this.ensureSqlParameters();
     }
     const gridRows = this.parametersGrid?.getAllCurrentData?.() ?? this.parametersGrid?.rowData;
     if (Array.isArray(gridRows)) {
@@ -1221,36 +1265,17 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
   }
 
   protected parameterName(parameter: Record<string, unknown>): string {
+    if (this.codeValues?.queryTaskScope && this.isSqlQueryScope()) {
+      return [parameter['variable'], parameter['name'], parameter['label']]
+        .map(value => String(value ?? '').trim())
+        .find(Boolean) ?? '';
+    }
     const value = parameter['name'] ?? parameter['variable'] ?? parameter['label'];
     return typeof value === 'string' ? value.trim() : '';
   }
 
-  private sqlSaveAllowed(base: boolean): boolean {
-    if (!base || this.getMissingCommandParameterNames().length) return false;
-    if (!this.entityForm?.get('wfsWriteEnabled')?.value) return true;
-    if (this.connectionMustBeSaved()) return false;
-    const sql = String(this.entityForm.get('command').value ?? '');
-    const driver = this.connections.find((connection) => connection.id === this.entityForm.get('connectionId').value)?.driver;
-    return driver === 'org.postgresql.Driver' && /^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql)
-      && !/[;\\]|\/\*|--|\$(?:[A-Za-z_][A-Za-z_\d]*)?\$/.test(sql) && !this.currentSqlScan().violations.length;
-  }
-
-  connectionMustBeSaved(): boolean {
-    return !!this.entityForm?.get('wfsWriteEnabled')?.value
-      && this.entityForm.get('connectionId')?.value !== this.entityToEdit?.connectionId;
-  }
-
   protected ensureSqlParameters(): Array<Record<string, unknown>> {
-    const fromGrid = this.sqlParametersFromGrid();
-    if (fromGrid !== null) {
-      return fromGrid;
-    }
-    if (!this.sqlParameters) {
-      this.sqlParameters = TaskPropertiesContract.getParameters(this.entityToEdit?.properties).map((parameter) => ({
-        ...parameter
-      }));
-    }
-    return this.sqlParameters.filter((parameter) => parameter['status'] !== 'pendingDelete');
+    return this.sqlParametersFromGrid() ?? TaskPropertiesContract.getParameters(this.entityToEdit?.properties);
   }
 
   protected onFormTabChange(event: MatTabChangeEvent): void {
@@ -1263,17 +1288,14 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
   private sqlParametersFromGrid(): Array<Record<string, unknown>> | null {
     const grid = this.parametersGrid;
     const dataGrid = grid?.dataGrid;
-    if (!grid || !dataGrid) {
+    if (!grid || !Array.isArray(dataGrid?.rowData)) {
       return null;
     }
     const gridApi = dataGrid.gridApi;
     const rows = gridApi && !gridApi.isDestroyed?.()
       ? grid.getAllCurrentData()
       : dataGrid.rowData;
-    if (!Array.isArray(rows)) {
-      return null;
-    }
-    return rows.filter((parameter) => parameter?.status !== 'pendingDelete');
+    return rows.filter(canKeepOrUpdate);
   }
 
   protected sqlClientParameters(): Array<Record<string, unknown>> {
@@ -1302,8 +1324,7 @@ export class TaskQueryFormComponent extends BaseFormComponent<TaskProjection> im
   protected canTestSql(): boolean {
     return !this.entityForm?.get('wfsWriteEnabled')?.value && !this.sqlTestNeedsSave()
       && !!this.entityForm?.get('connectionId')?.value
-      && this.currentSqlScan().violations.length === 0
-      && this.getMissingCommandParameterNames().length === 0;
+      && this.currentSqlScan().violations.length === 0;
   }
 
   protected openSqlTest(): void {

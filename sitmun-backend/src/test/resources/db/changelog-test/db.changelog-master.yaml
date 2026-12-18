@@ -47,6 +47,21 @@ databaseChangeLog:
             splitStatements: true
             stripComments: false
             endDelimiter: "--end"
+  # Local H2 databases already ran this changeset before its conditional SQL and
+  # dbms filter were fixed. Liquibase checksums only the changes, so the exact
+  # historical checksum stays accepted without weakening other changesets.
+  - changeSet:
+      id: test-sequence-counters-before-releases
+      author: sitmun
+      dbms: h2
+      validCheckSum: 9:f0e63a37ecc0559c29622ae27193cf58
+      changes:
+        - sql:
+            sql: INSERT INTO stm_sequence (seq_name, seq_count) SELECT s.seq_name, s.seq_count FROM (SELECT 'TUI_ID' AS seq_name, COALESCE(MAX(tui_id), 0) + 1 AS seq_count FROM stm_tsk_ui) s WHERE NOT EXISTS (SELECT 1 FROM stm_sequence WHERE seq_name = s.seq_name)
+        - sql:
+            sql: INSERT INTO stm_sequence (seq_name, seq_count) SELECT s.seq_name, s.seq_count FROM (SELECT 'TAS_ID' AS seq_name, COALESCE(MAX(tas_id), 0) + 1 AS seq_count FROM stm_task) s WHERE NOT EXISTS (SELECT 1 FROM stm_sequence WHERE seq_name = s.seq_name)
+        - sql:
+            sql: INSERT INTO stm_sequence (seq_name, seq_count) SELECT s.seq_name, s.seq_count FROM (SELECT 'TRA_ID' AS seq_name, COALESCE(MAX(tra_id), 0) + 1 AS seq_count FROM stm_translation) s WHERE NOT EXISTS (SELECT 1 FROM stm_sequence WHERE seq_name = s.seq_name)
   - include:
       file: db/changelog/db.changelog-master.yaml
       relativeToChangelogFile: false

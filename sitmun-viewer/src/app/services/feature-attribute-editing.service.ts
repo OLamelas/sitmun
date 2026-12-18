@@ -35,6 +35,7 @@ import type { MapPickerRequest } from './wfs-map-selection';
 
 interface EditingSession {
   changeRevision: number;
+  attributeFormEnabled: boolean;
   removingLayers?: boolean;
   map: any;
   mapHost: HTMLElement;
@@ -316,17 +317,17 @@ export class FeatureAttributeEditingService implements OnDestroy {
   }
 
   /** Called after the native WFSEdit control has registered on its map. */
-  connect(wfsEdit: any, map: any): Promise<void> {
+  connect(wfsEdit: any, map: any, attributeFormEnabled = false): Promise<void> {
     const current = this.connecting.get(map);
     if (current) return current;
-    const pending = this.connectSession(wfsEdit, map).finally(() => {
+    const pending = this.connectSession(wfsEdit, map, attributeFormEnabled).finally(() => {
       if (this.connecting.get(map) === pending) this.connecting.delete(map);
     });
     this.connecting.set(map, pending);
     return pending;
   }
 
-  private async connectSession(wfsEdit: any, map: any): Promise<void> {
+  private async connectSession(wfsEdit: any, map: any, attributeFormEnabled: boolean): Promise<void> {
     if (this.destroyed || !map?.div || this.sessions.has(map)) return;
     const mapHost =
       typeof map.div === 'string' ? document.getElementById(map.div) : map.div;
@@ -349,6 +350,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
         this.connectionRevisions.get(mapHost) !== revision || this.sessions.has(map)) return;
     const session: EditingSession = {
       changeRevision: 0,
+      attributeFormEnabled,
       map,
       mapHost,
       wfsEdit,
@@ -579,6 +581,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
   }
 
   private async showFeature(session: EditingSession, feature: any): Promise<void> {
+    if (!session.attributeFormEnabled) return;
     this.cancelAllMapPicks(session);
     session.sessionExitApproved = undefined;
     const contextKey = this.contextKey(session, feature);
@@ -1571,6 +1574,7 @@ export class FeatureAttributeEditingService implements OnDestroy {
       session.generation === generation &&
       session.currentFeature === feature &&
       session.panelRef?.isCurrent === true &&
+      session.attributeFormEnabled &&
       this.isModifyMode(session) &&
       this.isFeatureInActiveLayer(session, feature)
     );

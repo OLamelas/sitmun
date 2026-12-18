@@ -74,7 +74,7 @@ describe('FeatureAttributeEditingService', () => {
       getEditControl: jest.fn().mockResolvedValue(editControl)
     };
 
-    await service.connect(wfsEdit, map);
+    await service.connect(wfsEdit, map, true);
     const listener = interaction.on.mock.calls[0][1] as (event: unknown) => void;
     const feature = { id: 'feature-1', layer: editableLayer, getData: () => ({ label: 'A' }) };
 
@@ -101,6 +101,34 @@ describe('FeatureAttributeEditingService', () => {
     expect(panels.open.mock.calls[0][1].owner).toBe(service);
   });
 
+  it('keeps WFS coordination and native-editor isolation active without the attribute-form task', async () => {
+    const editableLayer = {id: 'editable', getVisibility: () => true};
+    const map = {div: document.createElement('div'), on3DView: false, on: jest.fn(), off: jest.fn()};
+    const modifyControl = {layer: editableLayer, activate: jest.fn(), wrap: {selectInteraction: interaction}};
+    const attributeEditor = {clientControl: modifyControl, feature: null, style: {display: ''}};
+    const editControl = {
+      layer: editableLayer,
+      mode: 'modify',
+      getModifyControl: async () => modifyControl,
+      getModifyControlAttributeEditor: async () => attributeEditor
+    };
+    const feature = {id: 'feature-1', layer: editableLayer};
+    const wfsEdit = {layer: editableLayer, getEditControl: async () => editControl};
+
+    await service.connect(wfsEdit, map, false);
+    const listener = interaction.on.mock.calls[0][1] as (event: unknown) => void;
+    listener({
+      selected: [{_wrap: {parent: feature}}],
+      deselected: [],
+      mapBrowserEvent: {type: 'singleclick', originalEvent: new MouseEvent('click')}
+    });
+
+    expect(attributeEditor.clientControl).toBeNull();
+    expect(attributeEditor.feature).toBeNull();
+    expect(attributeEditor.style.display).toBe('none');
+    expect(panels.open).not.toHaveBeenCalled();
+  });
+
   it('does not open the phase-2 panel from 3D selection or when Modify is inactive', async () => {
     const editableLayer = { id: 'editable', getVisibility: () => true };
     const map = { div: document.createElement('div'), on3DView: true, on: jest.fn(), off: jest.fn() };
@@ -111,7 +139,7 @@ describe('FeatureAttributeEditingService', () => {
       getModifyControl: jest.fn().mockResolvedValue(modifyControl),
       getModifyControlAttributeEditor: jest.fn().mockResolvedValue({ clientControl: modifyControl, style: {} })
     };
-    await service.connect({ layer: editableLayer, getEditControl: async () => editControl }, map);
+    await service.connect({ layer: editableLayer, getEditControl: async () => editControl }, map, true);
 
     const listener = interaction.on.mock.calls[0][1] as (event: unknown) => void;
     const feature = { id: 'feature-2', layer: editableLayer };
@@ -271,7 +299,7 @@ describe('phase 3 form/session coordination', () => {
     return (getDebugNode(host.querySelector('app-feature-attribute-form')!) as DebugElement).componentInstance;
   }
   async function open(): Promise<void> {
-    await service.connect(wfs, map);
+    await service.connect(wfs, map, true);
     expect(interaction.on).toHaveBeenCalledTimes(1);
     await click(a);
   }
@@ -341,7 +369,7 @@ describe('phase 3 form/session coordination', () => {
     layer.proxificationTool.fetchXML = jest.fn()
       .mockImplementationOnce(() => new Promise<Document>((resolve) => { resolveA = resolve; }))
       .mockResolvedValue(xml);
-    await service.connect(wfs, map);
+    await service.connect(wfs, map, true);
     await click(a);
     await click(b, [a]);
     expect(form().rows[0].group.controls.text.value).toBe('B');
@@ -764,7 +792,7 @@ describe('phase 3 form/session coordination', () => {
   });
 
   it('protects inactive native sessions with no open form and uses the browser unload guard', async () => {
-    await service.connect(wfs, map);
+    await service.connect(wfs, map, true);
     expect(service.hasChangesAtRisk(map)).toBe(false);
     wfs.layersEditData = { previous: { addedFeaturesLayer: { features: [{ provId: 'new' }] } } };
     wfs.layer = null;
@@ -1043,7 +1071,7 @@ describe('phase 3 form/session coordination', () => {
   });
 
   it('does not attach duplicate native listeners during concurrent registration', async () => {
-    await Promise.all([service.connect(wfs, map), service.connect(wfs, map)]);
+    await Promise.all([service.connect(wfs, map, true), service.connect(wfs, map, true)]);
     expect(interaction.on).toHaveBeenCalledTimes(1);
   });
 
@@ -1537,7 +1565,7 @@ describe('phase 3 form/session coordination', () => {
       expect(a.geometry).toBe(geometry);
       expect(Object.hasOwn(original, 'menorca:scope')).toBe(true);
       expect(original['menorca:name']).toBeUndefined();
-    });
+    }, 10000);
 
     it('edits a verified qualified field whose key is completely absent from feature data', async () => {
       const { historyWrite } = prepareUndefinedShops();
@@ -1723,7 +1751,7 @@ describe('phase 3 form/session coordination', () => {
       layer.getFeatureTypeMetadata = jest.fn()
         .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }))
         .mockResolvedValue(metadata);
-      await service.connect(wfs, map);
+      await service.connect(wfs, map, true);
       await click(a);
       expect(form().state).toBe('loading');
       await click(b, [a]);

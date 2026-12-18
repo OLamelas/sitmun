@@ -682,3 +682,97 @@ databaseChangeLog:
                     || CASE key_rule WHEN 'CASCADE' THEN ' ON DELETE CASCADE' WHEN 'SET NULL' THEN ' ON DELETE SET NULL' END;
                 END IF;
               END;
+  - changeSet:
+      id: 1.3.1-wfs-attribute-edit-task
+      author: sitmun
+      logicalFilePath: master.xml
+      preConditions:
+        - onFail: HALT
+        - onFailMessage: "Cannot create WFSEditAdvanced: existing task or control, missing languages, or invalid sequence counters"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_TSK_UI WHERE TUI_NAME = 'sitmun.WFSEditAdvanced'"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: "SELECT COUNT(*) FROM STM_TASK WHERE TAS_NAME = 'WFSEditAdvanced'"
+        - sqlCheck:
+            expectedResult: "5"
+            sql: "SELECT COUNT(DISTINCT LAN_SHORTNAME) FROM STM_LANGUAGE WHERE LAN_SHORTNAME IN ('ca', 'es', 'fr', 'oc-aranes', 'pt-PT')"
+        - sqlCheck:
+            expectedResult: "5"
+            sql: "SELECT COUNT(*) FROM STM_LANGUAGE WHERE LAN_SHORTNAME IN ('ca', 'es', 'fr', 'oc-aranes', 'pt-PT')"
+        - sqlCheck:
+            expectedResult: "3"
+            sql: "SELECT COUNT(*) FROM STM_SEQUENCE WHERE SEQ_NAME IN ('TUI_ID', 'TAS_ID', 'TRA_ID') AND SEQ_COUNT BETWEEN 1 AND 2147483641"
+        - sqlCheck:
+            expectedResult: "3"
+            sql: "SELECT COUNT(DISTINCT SEQ_NAME) FROM STM_SEQUENCE WHERE SEQ_NAME IN ('TUI_ID', 'TAS_ID', 'TRA_ID')"
+        - sqlCheck:
+            expectedResult: "3"
+            sql: "SELECT COUNT(*) FROM STM_SEQUENCE WHERE SEQ_NAME IN ('TUI_ID', 'TAS_ID', 'TRA_ID')"
+      changes:
+        - sql:
+            splitStatements: true
+            stripComments: true
+            sql: |
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = GREATEST(SEQ_COUNT, (SELECT COALESCE(MAX(TUI_ID), 0) + 1 FROM STM_TSK_UI))
+              WHERE SEQ_NAME = 'TUI_ID';
+
+              INSERT INTO STM_TSK_UI (TUI_ID, TUI_NAME, TUI_TOOLTIP, TUI_ORDER, TUI_TYPE)
+              SELECT SEQ_COUNT, 'sitmun.WFSEditAdvanced', 'WFSEditAdvanced', 0, NULL
+              FROM STM_SEQUENCE WHERE SEQ_NAME = 'TUI_ID';
+
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = GREATEST(SEQ_COUNT, (SELECT COALESCE(MAX(TUI_ID), 0) + 1 FROM STM_TSK_UI))
+              WHERE SEQ_NAME = 'TUI_ID';
+
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = GREATEST(SEQ_COUNT, (SELECT COALESCE(MAX(TAS_ID), 0) + 1 FROM STM_TASK))
+              WHERE SEQ_NAME = 'TAS_ID';
+
+              INSERT INTO STM_TASK (TAS_ID, TAS_NAME, TAS_SERID, TAS_GTASKID, TAS_TTASKID, TAS_TUIID, TAS_CREATED, TAS_CONNID, TAS_GIID, TAS_PARAMS)
+              SELECT s.SEQ_COUNT, 'WFSEditAdvanced', NULL, 1, 1, ui.TUI_ID, NULL, NULL, NULL, NULL
+              FROM STM_SEQUENCE s JOIN STM_TSK_UI ui ON ui.TUI_NAME = 'sitmun.WFSEditAdvanced'
+              WHERE s.SEQ_NAME = 'TAS_ID';
+
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = GREATEST(SEQ_COUNT, (SELECT COALESCE(MAX(TAS_ID), 0) + 1 FROM STM_TASK))
+              WHERE SEQ_NAME = 'TAS_ID';
+
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = GREATEST(SEQ_COUNT, (SELECT COALESCE(MAX(TRA_ID), 0) + 1 FROM STM_TRANSLATION))
+              WHERE SEQ_NAME = 'TRA_ID';
+
+              INSERT INTO STM_TRANSLATION (TRA_ID, TRA_ELEID, TRA_COLUMN, TRA_LANID, TRA_NAME)
+              SELECT s.SEQ_COUNT, t.TAS_ID, 'Task.name', l.LAN_ID, 'Formulari d’edició WFS'
+              FROM STM_SEQUENCE s JOIN STM_TASK t ON t.TAS_NAME = 'WFSEditAdvanced'
+              JOIN STM_LANGUAGE l ON l.LAN_SHORTNAME = 'ca' WHERE s.SEQ_NAME = 'TRA_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = SEQ_COUNT + 1 WHERE SEQ_NAME = 'TRA_ID';
+
+              INSERT INTO STM_TRANSLATION (TRA_ID, TRA_ELEID, TRA_COLUMN, TRA_LANID, TRA_NAME)
+              SELECT s.SEQ_COUNT, t.TAS_ID, 'Task.name', l.LAN_ID, 'Formulario de edición WFS'
+              FROM STM_SEQUENCE s JOIN STM_TASK t ON t.TAS_NAME = 'WFSEditAdvanced'
+              JOIN STM_LANGUAGE l ON l.LAN_SHORTNAME = 'es' WHERE s.SEQ_NAME = 'TRA_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = SEQ_COUNT + 1 WHERE SEQ_NAME = 'TRA_ID';
+
+              INSERT INTO STM_TRANSLATION (TRA_ID, TRA_ELEID, TRA_COLUMN, TRA_LANID, TRA_NAME)
+              SELECT s.SEQ_COUNT, t.TAS_ID, 'Task.name', l.LAN_ID, 'Formulaire d’édition WFS'
+              FROM STM_SEQUENCE s JOIN STM_TASK t ON t.TAS_NAME = 'WFSEditAdvanced'
+              JOIN STM_LANGUAGE l ON l.LAN_SHORTNAME = 'fr' WHERE s.SEQ_NAME = 'TRA_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = SEQ_COUNT + 1 WHERE SEQ_NAME = 'TRA_ID';
+
+              INSERT INTO STM_TRANSLATION (TRA_ID, TRA_ELEID, TRA_COLUMN, TRA_LANID, TRA_NAME)
+              SELECT s.SEQ_COUNT, t.TAS_ID, 'Task.name', l.LAN_ID, 'Formulari d''edició WFS'
+              FROM STM_SEQUENCE s JOIN STM_TASK t ON t.TAS_NAME = 'WFSEditAdvanced'
+              JOIN STM_LANGUAGE l ON l.LAN_SHORTNAME = 'oc-aranes' WHERE s.SEQ_NAME = 'TRA_ID';
+              UPDATE STM_SEQUENCE SET SEQ_COUNT = SEQ_COUNT + 1 WHERE SEQ_NAME = 'TRA_ID';
+
+              INSERT INTO STM_TRANSLATION (TRA_ID, TRA_ELEID, TRA_COLUMN, TRA_LANID, TRA_NAME)
+              SELECT s.SEQ_COUNT, t.TAS_ID, 'Task.name', l.LAN_ID, 'Formulário de edição WFS'
+              FROM STM_SEQUENCE s JOIN STM_TASK t ON t.TAS_NAME = 'WFSEditAdvanced'
+              JOIN STM_LANGUAGE l ON l.LAN_SHORTNAME = 'pt-PT' WHERE s.SEQ_NAME = 'TRA_ID';
+
+              UPDATE STM_SEQUENCE
+              SET SEQ_COUNT = GREATEST(SEQ_COUNT, (SELECT COALESCE(MAX(TRA_ID), 0) + 1 FROM STM_TRANSLATION))
+              WHERE SEQ_NAME = 'TRA_ID';

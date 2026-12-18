@@ -212,7 +212,7 @@ class TaskRepositoryDataRestTest extends BaseTest {
     // 10).
     mvc.perform(get(URIConstants.TASKS_URI_PROJECTION_VIEW + "&size=100"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$._embedded.tasks", hasSize(52)));
+        .andExpect(jsonPath("$._embedded.tasks", hasSize(53)));
   }
 
   @Test
@@ -242,7 +242,7 @@ class TaskRepositoryDataRestTest extends BaseTest {
   void getTasksSortedByNameAsc() throws Exception {
     mvc.perform(get(URIConstants.TASKS_URI_PROJECTION_VIEW + "&sort=name,ASC&size=100"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$._embedded.tasks", hasSize(52)))
+        .andExpect(jsonPath("$._embedded.tasks", hasSize(53)))
         .andExpect(jsonPath("$._embedded.tasks[0].name", lessThanOrEqualTo("ZZZ")))
         .andExpect(jsonPath("$._embedded.tasks[41].name", greaterThanOrEqualTo("AAA")));
   }
@@ -253,7 +253,7 @@ class TaskRepositoryDataRestTest extends BaseTest {
   void getTasksSortedByNameDesc() throws Exception {
     mvc.perform(get(URIConstants.TASKS_URI_PROJECTION_VIEW + "&sort=name,DESC&size=100"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$._embedded.tasks", hasSize(52)))
+        .andExpect(jsonPath("$._embedded.tasks", hasSize(53)))
         .andExpect(jsonPath("$._embedded.tasks[0].name", greaterThanOrEqualTo("AAA")))
         .andExpect(jsonPath("$._embedded.tasks[41].name", lessThanOrEqualTo("ZZZ")));
   }

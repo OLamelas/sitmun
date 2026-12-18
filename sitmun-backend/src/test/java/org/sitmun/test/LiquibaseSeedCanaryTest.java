@@ -57,45 +57,54 @@ class LiquibaseSeedCanaryTest {
 
   /**
    * Post-Liquibase {@code STM_SEQUENCE} baselines from a clean apply of the test changelog ({@code
-   * 04_data} + overlays through {@code 19_mia_chrome_literals}). Shared across H2/Postgres/Oracle.
+   * 04_data} + overlays through {@code 1.3.1-wfs-attribute-edit-task}). Shared across H2/Postgres/Oracle.
    * Update when seed changelogs intentionally change sequence watermarks.
    */
   private static final Map<String, Long> SEQUENCE_BASELINES =
       Map.ofEntries(
-          Map.entry("ABC_ID", 8L),
-          Map.entry("AGI_ID", 98010L),
-          Map.entry("APP_ID", 6L),
-          Map.entry("ATE_ID", 2L),
-          Map.entry("ATR_ID", 5L),
-          Map.entry("ATS_ID", 102L),
-          Map.entry("BAC_ID", 1L),
+          Map.entry("ABC_ID", 10002L),
+          Map.entry("AGI_ID", 10012L),
+          Map.entry("APP_ID", 10007L),
+          Map.entry("ATE_ID", 10003L),
+          Map.entry("ATR_ID", 10005L),
+          Map.entry("ATS_ID", 10102L),
+          Map.entry("BAC_ID", 10002L),
           Map.entry("CNF_ID", 6L),
-          Map.entry("COD_ID", 123L),
-          Map.entry("CON_ID", 52L),
-          Map.entry("GEO_ID", 1255L),
-          Map.entry("GGI_ID", 3L),
-          Map.entry("GTS_ID", 1L),
-          Map.entry("GTT_ID", 4L),
-          Map.entry("LAN_ID", 5L),
+          Map.entry("COD_ID", 19002L),
+          Map.entry("COM_ID", 1L),
+          Map.entry("CON_ID", 10002L),
+          Map.entry("FGI_ID", 1L),
+          Map.entry("GEO_ID", 10012L),
+          Map.entry("GGI_ID", 10004L),
+          Map.entry("GS_ID", 1L),
+          Map.entry("GTS_ID", 10006L),
+          Map.entry("GTT_ID", 10005L),
+          Map.entry("LAN_ID", 7L),
+          Map.entry("LOG_ID", 1L),
           Map.entry("LTR_ID", 8L),
-          Map.entry("LTV_ID", 36L),
-          Map.entry("PAP_ID", 22L),
-          Map.entry("POS_ID", 1485L),
-          Map.entry("PSE_ID", 533L),
-          Map.entry("ROL_ID", 2L),
-          Map.entry("SER_ID", 152L),
-          Map.entry("SGI_ID", 3L),
-          Map.entry("TAR_ID", 2L),
-          Map.entry("TAS_ID", 44L),
-          Map.entry("TER_ID", 3L),
-          Map.entry("TET_ID", 8L),
-          Map.entry("TNO_ID", 8463L),
-          Map.entry("TRA_ID", 3020121L),
-          Map.entry("TRE_ID", 4L),
-          Map.entry("TTY_ID", 17L),
-          Map.entry("TUI_ID", 38L),
-          Map.entry("UCO_ID", 12L),
-          Map.entry("USE_ID", 12L));
+          Map.entry("LTV_ID", 43L),
+          Map.entry("PAP_ID", 10023L),
+          Map.entry("PGI_ID", 1L),
+          Map.entry("POS_ID", 11486L),
+          Map.entry("PSE_ID", 10005L),
+          Map.entry("PSG_ID", 1L),
+          Map.entry("ROL_ID", 10003L),
+          Map.entry("SCS_ID", 1L),
+          Map.entry("SEC_ID", 1L),
+          Map.entry("SER_ID", 10009L),
+          Map.entry("SGI_ID", 10004L),
+          Map.entry("TAR_ID", 10002L),
+          Map.entry("TAS_ID", 10044L),
+          Map.entry("TER_ID", 10004L),
+          Map.entry("TET_ID", 13L),
+          Map.entry("TNO_ID", 10016L),
+          Map.entry("TRA_ID", 19302L),
+          Map.entry("TRE_ID", 10005L),
+          Map.entry("TUI_ID", 10034L),
+          Map.entry("TTY_ID", 19L),
+          Map.entry("UCO_ID", 10013L),
+          Map.entry("USE_ID", 10013L),
+          Map.entry("USER_TOKEN_ID", 1L));
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private RoleRepository roleRepository;
@@ -156,19 +165,58 @@ class LiquibaseSeedCanaryTest {
   }
 
   @Test
-  @DisplayName("Seed: baseline task ids are 1 through 37")
-  void baselineTaskIdsAreOneThroughThirtySeven() {
-    // Fixture rows use ids 10000 through 19999. Every other id is shipped seed.
+  @DisplayName("Seed tasks remain intact alongside the WFS attribute form task")
+  void baselineTasksRemainIntactAlongsideWfsAttributeForm() {
+    // Fixture rows use ids 10000 through 19999. Every other id is a shipped basic task.
     List<Integer> ids =
         jdbc.query(
             "SELECT TAS_ID FROM STM_TASK WHERE TAS_ID NOT BETWEEN 10000 AND 19999 ORDER BY TAS_ID",
             (rs, rowNum) -> rs.getInt(1));
     assertThat(ids)
         .as(POLLUTION + " (baseline STM_TASK ids)")
-        .containsExactlyElementsOf(IntStream.rangeClosed(1, 37).boxed().toList());
+        .containsAll(IntStream.rangeClosed(1, 37).boxed().toList())
+        .hasSize(38);
     String name =
         jdbc.queryForObject("SELECT TAS_NAME FROM STM_TASK WHERE TAS_ID = 37", String.class);
     assertThat(name).as(POLLUTION + " (task 37)").isEqualTo("More Info Advanced");
+  }
+
+  @Test
+  @DisplayName("WFS attribute form task: basic control, translations, and no assignments")
+  void wfsAttributeEditTaskIsBasicAndUnassigned() {
+    List<Map<String, Object>> rows =
+        jdbc.queryForList(
+            "SELECT task.TAS_ID, task.TAS_NAME, task.TAS_GTASKID, task.TAS_TTASKID,"
+                + " ui.TUI_NAME, ui.TUI_TYPE, ui.TUI_TOOLTIP, task.TAS_TUIID"
+                + " FROM STM_TASK task JOIN STM_TSK_UI ui ON ui.TUI_ID = task.TAS_TUIID"
+                + " WHERE ui.TUI_NAME = 'sitmun.WFSEditAdvanced'");
+    assertThat(rows).as(POLLUTION + " (WFS attribute task count)").hasSize(1);
+
+    Map<String, Object> task = rows.get(0);
+    int taskId = asInt(task.get("TAS_ID"));
+    assertThat(task.get("TAS_NAME")).isEqualTo("WFSEditAdvanced");
+    assertThat(task.get("TUI_TOOLTIP")).isEqualTo("WFSEditAdvanced");
+    assertThat(task.get("TUI_NAME")).isEqualTo("sitmun.WFSEditAdvanced");
+    assertThat(task.get("TUI_TYPE")).isNull();
+    assertThat(asInt(task.get("TAS_GTASKID"))).isEqualTo(1);
+    assertThat(asInt(task.get("TAS_TTASKID"))).isEqualTo(1);
+
+    List<String> translations =
+        jdbc.queryForList(
+            "SELECT TRA_NAME FROM STM_TRANSLATION"
+                + " WHERE TRA_ELEID = " + taskId + " AND TRA_COLUMN = 'Task.name'",
+            String.class);
+    assertThat(translations)
+        .containsExactlyInAnyOrder(
+            "Formulari d’edició WFS",
+            "Formulario de edición WFS",
+            "Formulaire d’édition WFS",
+            "Formulari d'edició WFS",
+            "Formulário de edição WFS");
+    assertThat(count("SELECT COUNT(*) FROM STM_ROL_TSK WHERE RTS_TASKID = " + taskId))
+        .isZero();
+    assertThat(count("SELECT COUNT(*) FROM STM_AVAIL_TSK WHERE ATS_TASKID = " + taskId))
+        .isZero();
   }
 
   @Test

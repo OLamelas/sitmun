@@ -101,7 +101,7 @@ describe('catalog removal with the attribute coordinator', () => {
     catalog.div.innerHTML = '<li data-layer-name="a"><input class="sitmun-lcat-radio" data-layer-name="a" checked></li>';
     claims.commitSelection(map, 'a', 'a', true);
     claims.clearAwaitingWlmUi(map, 'a');
-    await editing.connect(wfs, map);
+    await editing.connect(wfs, map, true);
     selection.on.mock.calls[0][1]({ selected: [{ _wrap: { parent: feature } }], deselected: [],
       mapBrowserEvent: { type: 'singleclick', originalEvent: new MouseEvent('click') } });
     await settle();

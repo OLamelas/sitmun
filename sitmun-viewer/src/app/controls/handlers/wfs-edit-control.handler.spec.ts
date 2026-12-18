@@ -310,8 +310,27 @@ describe('WFSEditControlHandler', () => {
         await control.register(map);
         expect(order).toEqual(['permission', 'native']);
         expect(permissions.install).toHaveBeenCalledWith(control, map, mockAppCfg);
+        expect(editing.connect).toHaveBeenCalledWith(control, map, false);
         expect(permissions.disable).not.toHaveBeenCalled();
       } finally { handler.cleanup(); log.mockRestore(); }
+    });
+
+    it('passes task authorization from the effective map profile to the attribute coordinator', async () => {
+      const task = {'ui-control': 'sitmun.WFSEditAdvanced', typeId: 1} as AppTasks;
+      class Native {
+        options = {sitmunWfsProfile: {...mockAppCfg, tasks: [task]}};
+        async register(_map: object) { return this; }
+      }
+      mockSitnaApi.getTC.mockReturnValue({control: {WFSEdit: Native}});
+      await handler.loadPatches(mockAppCfg);
+      const control = new Native();
+      const map = {};
+
+      await control.register(map);
+
+      expect((TestBed.inject(FeatureAttributeEditingService) as any).connect)
+        .toHaveBeenCalledWith(control, map, true);
+      handler.cleanup();
     });
 
     it('does not register the native editor if its mandatory gate cannot install', async () => {

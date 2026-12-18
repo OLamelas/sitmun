@@ -5,6 +5,7 @@ import type { AppCfg, AppTasks } from '@api/model/app-cfg';
 import { FeatureAttributeEditingService } from '../../services/feature-attribute-editing.service';
 import { SitnaApiService } from '../../services/sitna-api.service';
 import { WfsEditingPermissionsService } from '../../services/wfs-editing-permissions.service';
+import { hasWfsAttributeEditTask } from '../../utils/wfs-attribute-edit-task';
 import type { SitnaControlConfig } from '../control-handler.interface';
 import type { Meld, MeldJoinPoint } from '../../types/meld.types';
 import { ControlHandlerBase } from '../control-handler-base';
@@ -78,7 +79,7 @@ export class WFSEditControlHandler extends ControlHandlerBase {
             async (result) => {
               permissions.registered(this);
               try {
-                await editing.connect(this, map);
+                await editing.connect(this, map, hasWfsAttributeEditTask(this.options?.sitmunWfsProfile));
               } catch (error) {
                 // The mandatory permission gate remains installed if this optional adapter fails.
                 console.error('[WFSEdit] Attribute panel integration failed:', error);

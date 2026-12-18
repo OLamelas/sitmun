@@ -25,6 +25,7 @@ import {
 import { SitmunFrontendGuiModule } from '@app/frontend-gui/src/lib/public_api';
 import { MaterialModule } from '@app/material-module';
 import { LoggerService } from '@app/services/logger.service';
+import { WfsAttributeSchemaService } from '@app/services/wfs-attribute-schema.service';
 import { configureLoggerForTests, provideErrorHandlerForTests } from '@app/testing/test-helpers';
 
 import { TaskEditFormComponent } from './task-edit-form.component';
@@ -224,6 +225,8 @@ describe('TaskEditFormComponent', () => {
     }
 
     async function openTask(properties: Record<string, unknown>): Promise<void> {
+      // Reopening represents a fresh editing session, without a cached layer schema.
+      await TestBed.inject(WfsAttributeSchemaService).load(null);
       const fetching = component.fetchOriginal();
       http.expectOne('/api/tasks/7?projection=view').flush({
         id: 7, name: 'Road permissions', groupId: 1, cartographyId: 8, connectionId: null,
@@ -243,6 +246,7 @@ describe('TaskEditFormComponent', () => {
       fixture.detectChanges();
       await fixture.whenRenderingDone();
       fixture.detectChanges();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
 
     async function loadSchema(namespace: string, includeReturned = false, automatic = false): Promise<void> {
@@ -266,7 +270,7 @@ describe('TaskEditFormComponent', () => {
     it.each(['urn:a', ''])('loads, selects, saves and reopens %s identities without modifying mobile fields', async (namespace) => {
       const original = {scope: 'feat-edit', fields, unknown};
       await openTask(original);
-      expect(fixture.nativeElement.querySelectorAll('[role="tab"]')).toHaveLength(6);
+      expect(fixture.nativeElement.querySelectorAll('[role="tab"]')).toHaveLength(7);
       expect(fixture.nativeElement.querySelectorAll('app-wfs-attribute-permissions')).toHaveLength(1);
       expect(fixture.nativeElement.querySelector('app-relation-grid')).toBeNull();
       await loadSchema(namespace);

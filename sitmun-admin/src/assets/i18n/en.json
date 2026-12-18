@@ -99,6 +99,7 @@
   "wfsQuery.actionNeedsTotal": "Set the total row count path for each API source before adding a write action.",
   "wfsQuery.parameterPathHint": "Choose a field or enter its path within the row. The field can be hidden from the panel.",
   "wfsQuery.invalidAction": "Check the write task and its parameter mappings. If reconciliation is enabled, add at least one check.",
+  "wfsQuery.actionConflict": "Write task {{task}} is already used by panel “{{panel}}”.",
   "wfsAttributePolicy.title": "WFS attribute permissions",
   "wfsAttributePolicy.visible": "Visible",
   "wfsAttributePolicy.presentationWarning": "Visibility only affects the form; it does not prevent reading the field. Marking it as generated does not configure the service to generate it.",

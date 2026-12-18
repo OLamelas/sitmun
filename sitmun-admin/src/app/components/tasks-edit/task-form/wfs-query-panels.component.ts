@@ -1,14 +1,15 @@
 import {HttpClient} from '@angular/common/http';
-import {ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject} from '@angular/core';
+import {ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject} from '@angular/core';
 import {MatDialog} from '@angular/material/dialog';
 
 import {TranslatePipe, TranslateService} from '@ngx-translate/core';
-import {Subject, firstValueFrom, of} from 'rxjs';
+import {Subject, Subscription, firstValueFrom, of} from 'rxjs';
 
 import {CartographyService} from '@app/domain';
-import {WfsAttributeSchema, isWfsSchema, wfsPermissionRows} from '@app/domain/task/models/wfs-attribute-policy';
+import {WfsAttributeSchema, WfsPermissionRow, wfsPermissionRows} from '@app/domain/task/models/wfs-attribute-policy';
 import {WfsFieldQueries, WfsQueryPanel, WfsQuerySource, WfsQueryTask, WfsWriteTask, readWfsFieldQueries, wfsConfigWith, wfsPanels, wfsQueryRows} from '@app/domain/task/models/wfs-field-queries';
 import {DataGridComponent} from '@app/frontend-gui/src/lib/data-grid/data-grid.component';
+import {WfsAttributeSchemaService, WfsAttributeSchemaState} from '@app/services/wfs-attribute-schema.service';
 
 import {WfsQueryDialogComponent} from './wfs-query-dialog.component';
 import {WfsPanelActionsCellComponent} from './wfs-panel-actions-cell.component';
@@ -29,7 +30,8 @@ const MAX_PANELS = 16;
       <p>{{ 'wfsQuery.xmlPathHelp' | translate }}</p>
       @if (stale) { <p role="alert">{{ 'wfsQuery.stale' | translate }}</p> }
       @if (conflict) { <p role="alert">{{ 'wfsQuery.conflict' | translate }}</p> }
-      @if (error) { <p role="alert">{{ 'wfsQuery.catalogError' | translate }}</p> }
+      @if (catalogError) { <p role="alert">{{ 'wfsQuery.catalogError' | translate }}</p> }
+      @if (schemaError) { <p role="alert">{{ 'wfsQuery.schemaUnavailable' | translate }}</p> }
       @if (loading) { <p role="status">{{ 'common.loading' | translate }}</p> }
       <app-data-grid [columnDefs]="columns" [getAll]="getRows" [eventRefreshSubscription]="refresh"
         [globalSearch]="true" [readOnly]="!canConfigure" [addButton]="panels.length < MAX_PANELS"
@@ -40,7 +42,7 @@ const MAX_PANELS = 16;
     }
   `
 })
-export class WfsQueryPanelsComponent implements OnChanges {
+export class WfsQueryPanelsComponent implements OnChanges, OnDestroy {
   @Input() cartographyId: number | null = null;
   @Input() policy: unknown;
   @Input() fieldQueries: unknown;
@@ -50,17 +52,39 @@ export class WfsQueryPanelsComponent implements OnChanges {
   readonly refresh = new Subject<boolean>();
   readonly getRows = () => of(this.panels);
   private readonly http = inject(HttpClient);
+  private readonly schemaService = inject(WfsAttributeSchemaService);
   private readonly cartographies = inject(CartographyService);
   private readonly translate = inject(TranslateService);
   private readonly dialog = inject(MatDialog);
-  schema?: WfsAttributeSchema;
-  loading = false;
-  error = false;
-  stale = false;
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private schemaSubscription?: Subscription;
+  private revision = 0;
+  private alive = true;
+  private schemaState: WfsAttributeSchemaState = {cartographyId: null, loading: false, error: false};
   private queryTasks?: WfsQueryTask[];
   private writeTasks?: WfsWriteTask[];
+  private catalogsRevision?: number;
+  private catalogsCartographyId?: number | null;
+  catalogError = false;
+  stale = false;
   columns = this.createColumns();
 
+  ngOnDestroy(): void {
+    this.alive = false;
+    this.revision++;
+    this.schemaSubscription?.unsubscribe();
+  }
+
+  get schema(): WfsAttributeSchema | undefined {
+    return this.schemaState.cartographyId === this.cartographyId ? this.schemaState.schema : undefined;
+  }
+  get loading(): boolean {
+    return this.schemaState.cartographyId === this.cartographyId && this.schemaState.loading;
+  }
+  get schemaError(): boolean {
+    return this.schemaState.cartographyId === this.cartographyId && this.schemaState.error;
+  }
+  get error(): boolean { return this.catalogError || this.schemaError; }
   get config(): WfsFieldQueries | undefined { return readWfsFieldQueries(this.fieldQueries); }
   get panels(): WfsQueryPanel[] { return wfsPanels(this.config); }
   get canConfigure(): boolean {
@@ -73,14 +97,23 @@ export class WfsQueryPanelsComponent implements OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    this.revision++;
     if (changes['cartographyId']) {
-      this.schema = undefined;
+      this.catalogError = false;
+      this.queryTasks = undefined;
+      this.writeTasks = undefined;
+      this.catalogsRevision = undefined;
+      this.catalogsCartographyId = undefined;
       this.stale = false;
-      this.error = false;
+      this.schemaState = {cartographyId: this.cartographyId, loading: false, error: false};
+      this.schemaSubscription?.unsubscribe();
+      this.schemaSubscription = this.schemaService.state$.subscribe((state) => this.onSchemaState(state));
+      void this.schemaService.load(this.cartographyId);
     }
-    if (changes['fieldQueries'] || changes['queryConfigurationAvailable']) {
+    if (changes['fieldQueries'] || changes['queryConfigurationAvailable'] || changes['cartographyId']) {
       this.columns = this.createColumns();
       this.refresh.next(true);
+      this.updateStale();
     }
   }
 
@@ -94,34 +127,88 @@ export class WfsQueryPanelsComponent implements OnChanges {
   }
 
   removePanels(selected: WfsQueryPanel[]): void {
-    if (!selected.length) return;
+    if (!selected.length || !this.canConfigure) return;
     this.emitPanels(this.panels.filter((panel) => !selected.includes(panel)));
+  }
+
+  private onSchemaState(state: WfsAttributeSchemaState): void {
+    if (!this.alive || state.cartographyId !== this.cartographyId) return;
+    const schemaChanged = state.schema !== this.schemaState.schema;
+    this.schemaState = state;
+    if (schemaChanged) {
+      this.revision++;
+      this.queryTasks = undefined;
+      this.writeTasks = undefined;
+      this.catalogsRevision = undefined;
+      this.catalogsCartographyId = undefined;
+      this.catalogError = false;
+    }
+    this.updateStale();
+    this.changeDetector.markForCheck();
+  }
+
+  private updateStale(): void {
+    this.stale = !!(this.schema && this.config && this.config.featureType !== this.schema.featureType);
   }
 
   private async openPanelDialog(index?: number, selected?: WfsQueryPanel): Promise<void> {
     if (!this.canConfigure) return;
-    if (!this.schema) await this.loadSchema();
-    if (!this.schema) return;
-    if (this.config && this.config.featureType !== this.schema.featureType) {
+    const cartographyId = this.cartographyId;
+    if (!cartographyId) return;
+    const sourceConfig = this.fieldQueries;
+    const original = this.config;
+    if (!this.schema && !original) return;
+    if (!this.schema) await this.schemaService.load(cartographyId);
+    if (!this.alive || this.cartographyId !== cartographyId || this.fieldQueries !== sourceConfig
+        || !this.canConfigure) return;
+    const schema = this.schema;
+    if (!schema && !original) return;
+    if (schema && original && original.featureType !== schema.featureType) {
       this.stale = true;
       return;
     }
-    const [tasks, writeTasks] = await Promise.all([this.loadQueryCatalog(), this.loadWriteCatalog()]);
-    if (!tasks || !writeTasks) return;
-    const original = this.config;
+    const revision = this.revision;
+    const originalJson = JSON.stringify(this.fieldQueries);
+    const catalogs = await this.loadCatalogs(revision, cartographyId);
+    if (!catalogs || !this.alive || this.cartographyId !== cartographyId || this.revision !== revision
+        || this.fieldQueries !== sourceConfig || !this.canConfigure) return;
     const panels = this.panels;
     const others = panels.filter((_panel, current) => current !== index);
-    const fields = wfsQueryRows(this.schema, wfsPermissionRows(this.policy, this.schema));
-    const geometries = this.schema.attributes.filter((field) => field.geometry);
+    const fields = schema ? wfsQueryRows(schema, wfsPermissionRows(this.policy, schema)) : this.savedFields(original);
+    const geometries = schema?.attributes.filter((field) => field.geometry) ?? [];
     const point = geometries.length === 1 && geometries[0].type.endsWith('}PointPropertyType');
-    const data = {kind: 'panel' as const, panel: selected, others, fields, tasks, point, writeTasks};
+    const data = {kind: 'panel' as const, panel: selected, others, fields, tasks: catalogs.tasks,
+      point, writeTasks: catalogs.writeTasks};
     const dialog = this.dialog.open(WfsQueryDialogComponent, {data, width: '46rem'});
     const result = await firstValueFrom(dialog.afterClosed());
-    if (!result || this.config !== original) return;
+    if (!result || !this.alive || this.cartographyId !== cartographyId || this.revision !== revision
+        || this.fieldQueries !== sourceConfig || JSON.stringify(this.fieldQueries) !== originalJson
+        || !this.canConfigure) return;
     const updated = result.remove ? panels.filter((_panel, current) => current !== index)
       : index === undefined ? [...panels, result.panel!]
         : panels.map((panel, current) => current === index ? result.panel! : panel);
     this.emitPanels(updated);
+  }
+
+  private savedFields(config: WfsFieldQueries | undefined): WfsPermissionRow[] {
+    const identities = new Set<string>();
+    const panels = [...this.panels, ...(config?.panel ? [config.panel] : [])];
+    for (const panel of panels) {
+      for (const source of [panel.left, panel.right]) {
+        for (const input of source.inputs) if (input.fromField) identities.add(input.fromField);
+      }
+      for (const action of panel.actions ?? []) {
+        if (action.reconciliation) {
+          for (const input of action.reconciliation.inputs) if (input.fromField) identities.add(input.fromField);
+        }
+      }
+    }
+    return [...identities].map((identity) => {
+      const separator = identity.indexOf('}');
+      return {name: separator >= 0 ? identity.slice(separator + 1) : identity,
+        namespace: separator > 1 ? identity.slice(1, separator) : '',
+        identity, visible: true, editable: true, generated: false};
+    });
   }
 
   private emitPanels(panels: WfsQueryPanel[]): void {
@@ -132,42 +219,30 @@ export class WfsQueryPanelsComponent implements OnChanges {
     this.fieldQueriesChange.emit(next);
   }
 
-  private async loadSchema(): Promise<void> {
-    const id = this.cartographyId;
-    if (!id || this.loading) return;
-    this.loading = true;
-    this.error = false;
-    try {
-      const schema = await firstValueFrom(this.http.get<WfsAttributeSchema>(
-        this.cartographies.resourceService.getResourceUrl(`cartographies/${id}/wfs-attribute-schema`)));
-      if (this.cartographyId !== id) return;
-      if (!isWfsSchema(schema)) throw new Error('Invalid WFS schema');
-      this.schema = schema;
-    } catch {
-      if (this.cartographyId === id) this.error = true; // Keep the saved panels editable when discovery fails.
-    } finally {
-      if (this.cartographyId === id) this.loading = false;
+  private async loadCatalogs(revision: number, cartographyId: number):
+    Promise<{tasks: WfsQueryTask[]; writeTasks: WfsWriteTask[]} | undefined> {
+    if (this.queryTasks && this.writeTasks && this.catalogsRevision === revision
+        && this.catalogsCartographyId === cartographyId) {
+      return {tasks: this.queryTasks, writeTasks: this.writeTasks};
     }
-  }
-
-  private async loadQueryCatalog(): Promise<WfsQueryTask[] | undefined> {
-    if (this.queryTasks) return this.queryTasks;
     try {
-      return this.queryTasks = await firstValueFrom(this.http.get<WfsQueryTask[]>(
-        this.cartographies.resourceService.getResourceUrl('wfs-query-catalog')));
+      const [tasks, writeTasks] = await Promise.all([
+        firstValueFrom(this.http.get<WfsQueryTask[]>(this.cartographies.resourceService.getResourceUrl('wfs-query-catalog'))),
+        firstValueFrom(this.http.get<WfsWriteTask[]>(this.cartographies.resourceService.getResourceUrl('wfs-action-catalog')))
+      ]);
+      if (!this.alive || this.cartographyId !== cartographyId || this.revision !== revision) return undefined;
+      this.queryTasks = tasks;
+      this.writeTasks = writeTasks;
+      this.catalogsRevision = revision;
+      this.catalogsCartographyId = cartographyId;
+      this.catalogError = false;
+      this.changeDetector.markForCheck();
+      return {tasks, writeTasks};
     } catch {
-      this.error = true;
-      return undefined;
-    }
-  }
-
-  private async loadWriteCatalog(): Promise<WfsWriteTask[] | undefined> {
-    if (this.writeTasks) return this.writeTasks;
-    try {
-      return this.writeTasks = await firstValueFrom(this.http.get<WfsWriteTask[]>(
-        this.cartographies.resourceService.getResourceUrl('wfs-action-catalog')));
-    } catch {
-      this.error = true;
+      if (this.alive && this.cartographyId === cartographyId && this.revision === revision) {
+        this.catalogError = true;
+        this.changeDetector.markForCheck();
+      }
       return undefined;
     }
   }

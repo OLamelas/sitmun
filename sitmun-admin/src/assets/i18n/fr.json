@@ -99,6 +99,7 @@
   "wfsQuery.actionNeedsTotal": "Indiquez le chemin du nombre total de lignes de chaque source API pour utiliser une action d’écriture.",
   "wfsQuery.parameterPathHint": "Choisissez un champ ou saisissez son chemin dans la ligne, même s’il ne figure pas dans le panneau.",
   "wfsQuery.invalidAction": "Vérifiez la tâche d’écriture et ses paramètres. Si le rapprochement est activé, ajoutez au moins une vérification.",
+  "wfsQuery.actionConflict": "La tâche d’écriture {{task}} est déjà utilisée par le panneau « {{panel}} ».",
   "wfsAttributePolicy.title": "Autorisations des attributs WFS",
   "wfsAttributePolicy.visible": "Visible",
   "wfsAttributePolicy.presentationWarning": "La visibilité ne concerne que le formulaire et n'empêche pas la lecture du champ. Marquer un champ comme généré ne configure pas le service pour le générer.",

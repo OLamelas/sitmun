@@ -109,6 +109,7 @@ describe('WFS attribute permission configuration', () => {
     fixture.componentRef.setInput('autoLoadSavedPolicy', true);
     fixture.componentRef.setInput('taskContext', {id: 2});
     fixture.detectChanges();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     http.expectOne('/api/cartographies/8/wfs-attribute-schema')
       .flush({}, {status: 422, statusText: 'Unavailable'});
@@ -472,7 +473,8 @@ describe('WFS attribute permission configuration', () => {
       expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
         data: expect.objectContaining({kind: 'binding', lockTask: false,
           binding: expect.objectContaining({id: expect.any(String), queryTaskId: 0, inputs: [], trigger: {mode: 'manual'},
-            result: {mode: 'select', targets: [{targetField: '{urn:a}name', valuePath: ''}]}})})
+            result: {mode: 'select', itemsPath: '', labelPath: '',
+              targets: [{targetField: '{urn:a}name', valuePath: ''}]}})})
       }));
       expect(pending).not.toHaveBeenCalled();
       expect(queries).toHaveBeenCalledWith({version: 2, cartographyId: 8, featureType: schema.featureType,
@@ -503,8 +505,8 @@ describe('WFS attribute permission configuration', () => {
       const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
       const row = namedRow('name');
       expect(fixture.componentInstance.queryBinding(row)).toEqual(savedConfig.bindings[0]);
-      const assigning = fixture.componentInstance.assignQuery(row);
       await flushCatalog(true);
+      const assigning = fixture.componentInstance.assignQuery(row);
       await assigning;
       expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
         data: expect.objectContaining({kind: 'binding', lockTask: false, binding: savedConfig.bindings[0]})
@@ -522,9 +524,12 @@ describe('WFS attribute permission configuration', () => {
       const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
       const pending = jest.fn(); fixture.componentInstance.pendingQueriesChange.subscribe(pending);
       const row = namedRow('name');
-      const assigning = fixture.componentInstance.assignQuery(row);
       await flushCatalog(true);
+      const assigning = fixture.componentInstance.assignQuery(row);
       await assigning;
+      expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
+        data: expect.objectContaining({kind: 'binding', lockTask: false, binding: savedConfig.bindings[0]})
+      }));
       expect(queries).not.toHaveBeenCalled();
       expect(pending).not.toHaveBeenCalled();
       expect(fixture.componentInstance.queryBinding(row)).toEqual(savedConfig.bindings[0]);
@@ -547,8 +552,16 @@ describe('WFS attribute permission configuration', () => {
       await configuring;
       expect(dialogOpen).toHaveBeenCalledWith(WfsQueryDialogComponent, expect.objectContaining({
         data: expect.objectContaining({kind: 'binding', lockTask: true, others: [],
-          binding: expect.objectContaining({id: expect.any(String), queryTaskId: 5, inputs: [], trigger: {mode: 'manual'},
-            result: {mode: 'select', targets: [{targetField: '{urn:a}name', valuePath: ''}]}})}));
+          binding: expect.objectContaining({
+            id: expect.any(String),
+            queryTaskId: 5,
+            inputs: [],
+            trigger: {mode: 'manual'},
+            result: {mode: 'select', itemsPath: '', labelPath: '',
+              targets: [{targetField: '{urn:a}name', valuePath: ''}]}
+          })
+        })
+      }));
       expect(queries).toHaveBeenCalledWith({version: 2, cartographyId: 8, featureType: schema.featureType,
         bindings: [configured]});
       expect(pending).toHaveBeenCalledWith([]);
@@ -577,6 +590,7 @@ describe('WFS attribute permission configuration', () => {
       fixture.componentRef.setInput('fieldQueries', savedConfig);
       fixture.componentRef.setInput('pendingQueries', [{field: '{urn:a}id', queryTaskId: 9, taskName: 'Catastr'}]);
       fixture.detectChanges();
+      await flushCatalog(true);
       const queries = jest.fn(); fixture.componentInstance.fieldQueriesChange.subscribe(queries);
       fixture.componentInstance.removeRowBinding(namedRow('name'));
       expect(queries).toHaveBeenCalledWith(null);
@@ -604,6 +618,7 @@ describe('WFS attribute permission configuration', () => {
       fixture.componentRef.setInput('fieldQueries', {...savedConfig,
         panels: [panel('First', 9), panel('Second', 9)]});
       fixture.detectChanges();
+      await flushCatalog(true);
       expect(fixture.componentInstance.queryWarning).toBe('conflict');
     });
   });

@@ -99,6 +99,7 @@
   "wfsQuery.actionNeedsTotal": "Per executar una acció, indica la ruta del total de files de cada font API.",
   "wfsQuery.parameterPathHint": "Tria un camp o escriu-ne la ruta dins la fila, encara que no es mostri al panell.",
   "wfsQuery.invalidAction": "Revisa la tasca d’escriptura i els paràmetres. Si has activat la reconciliació, afegeix almenys una comprovació.",
+  "wfsQuery.actionConflict": "La tasca d’escriptura {{task}} ja s’utilitza al panell «{{panel}}».",
   "wfsAttributePolicy.title": "Permisos d’atributs WFS",
   "wfsAttributePolicy.incompatible": "La política WFS desada no és compatible amb aquesta capa o no es pot interpretar. Es conserva sense canvis; reviseu-ne la configuració.",
   "wfsAttributePolicy.help": "Per defecte, els camps són visibles però no editables. En elements existents, només es poden editar els camps visibles i modificables. En les altes es mostren tots els camps normals; els autogenerats respecten la visibilitat i no s'envien. Un camp ocult o autogenerat no és editable. Si hi ha diverses tasques, se'n combinen els permisos i preval l'autogeneració.",

@@ -99,6 +99,7 @@
   "wfsQuery.actionNeedsTotal": "Indica la ruta del total de filas de cada fuente API para usar una acción de escritura.",
   "wfsQuery.parameterPathHint": "Elige un campo o escribe su ruta dentro de la fila, aunque no se muestre en el panel.",
   "wfsQuery.invalidAction": "Revisa la tarea de escritura y sus parámetros. Si has activado la reconciliación, añade al menos una comprobación.",
+  "wfsQuery.actionConflict": "La tarea de escritura {{task}} ya se usa en el panel «{{panel}}».",
   "wfsAttributePolicy.title": "Permisos de atributos WFS",
   "wfsAttributePolicy.incompatible": "La política WFS guardada no es compatible con esta capa o no se puede interpretar. Se conserva sin cambios; revise su configuración.",
   "wfsAttributePolicy.help": "Por defecto, los campos son visibles pero no editables. En elementos existentes, solo se pueden editar los campos visibles y modificables. En las altas se muestran todos los campos normales; los autogenerados respetan la visibilidad y no se envían. Un campo oculto o autogenerado no es editable. Con varias tareas, se combinan sus permisos y prevalece la autogeneración.",

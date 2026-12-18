@@ -79,9 +79,21 @@ describe('WFS field-query configuration', () => {
     expect(wfsPanels(modern)).toEqual([first, second]);
 
     const legacy: WfsFieldQueries = {...base, panel: first};
-    expect(readWfsFieldQueries(legacy)).toEqual(legacy);
+    expect(readWfsFieldQueries(legacy)).toEqual({...base, panels: [first]});
+    expect(readWfsFieldQueries(legacy)).not.toHaveProperty('panel');
     expect(wfsPanels(legacy)).toEqual([first]);
     expect(wfsPanels(undefined)).toEqual([]);
+  });
+
+  it('deduplicates an identical mixed legacy panel and keeps differing ones in order', () => {
+    const first = panel('First');
+    const second = panel('Second');
+    const identical = readWfsFieldQueries({...base, panels: [first], panel: panel('First')});
+    expect(identical?.panels).toEqual([first]);
+    const different = readWfsFieldQueries({...base, panels: [first], panel: second});
+    expect(different?.panels).toEqual([first, second]);
+    expect(wfsPanels({...base, panels: [first], panel: panel('First')})).toEqual([first]);
+    expect(wfsPanels({...base, panels: [first], panel: second})).toEqual([first, second]);
   });
 
   it('rejects malformed or excessive panels without dropping the rest of the configuration', () => {

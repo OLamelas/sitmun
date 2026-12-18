@@ -261,8 +261,11 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
   private revision = 0;
   private metadataSubscription?: Subscription;
   private schemaSubscription?: Subscription;
+  private autoLoadTimeout?: ReturnType<typeof setTimeout>;
+  private schemaLoading = false;
   private parameters: CartographyParameter[] = [];
   private queryTasks?: WfsQueryTask[];
+  private queryCatalogRequest?: Promise<WfsQueryTask[] | undefined>;
   private queryLoading = false;
   schema?: WfsAttributeSchema;
   rows: WfsPermissionRow[] = [];
@@ -323,6 +326,7 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
       }
       return;
     }
+    if (this.autoLoadTimeout) clearTimeout(this.autoLoadTimeout);
     this.revision++;
     this.metadataSubscription?.unsubscribe();
     this.schema = undefined;
@@ -332,14 +336,16 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
     this.error = false;
     this.incompatiblePolicy = false;
     this.queryTasks = undefined;
+    this.queryCatalogRequest = undefined;
     this.queryError = false;
     this.crossTaskConflicts = [];
     this.queryLoading = false;
+    this.schemaLoading = false;
     this.columns = this.createColumns();
     this.schemaSubscription?.unsubscribe();
     this.schemaSubscription = this.schemas.state$.subscribe((state) => {
       if (state.cartographyId !== this.cartographyId) return;
-      this.loading = state.loading;
+      this.schemaLoading = state.loading;
       this.error = state.error;
       if (state.schema) {
         this.schema = state.schema;
@@ -351,18 +357,24 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
       this.changeDetector.markForCheck();
     });
     const openingTask = changes['cartographyId']?.firstChange || !!changes['taskContext'];
-    if (openingTask && this.autoLoadSavedPolicy) void this.load();
+    if (openingTask && this.autoLoadSavedPolicy) {
+      this.autoLoadTimeout = setTimeout(() => {
+        this.autoLoadTimeout = undefined;
+        if (this.autoLoadSavedPolicy) void this.load(false);
+      });
+    }
     if (this.cartographyId && this.fieldQueries) void this.loadQueryCatalog();
   }
 
   ngOnDestroy(): void {
+    if (this.autoLoadTimeout) clearTimeout(this.autoLoadTimeout);
     this.revision++;
     this.metadataSubscription?.unsubscribe();
     this.schemaSubscription?.unsubscribe();
     this.refresh.complete();
   }
 
-  async load(): Promise<void> {
+  async load(refresh = true): Promise<void> {
     if (!this.cartographyId || this.loading) return;
     const revision = ++this.revision;
     const id = this.cartographyId;
@@ -370,7 +382,7 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
     this.loading = true;
     this.error = false;
     try {
-      const schema = await this.schemas.load(id, true);
+      const schema = await this.schemas.load(id, refresh && !this.schemaLoading);
       if (this.revision !== revision || this.cartographyId !== id) return;
       if (!schema) {
         this.error = true;
@@ -494,31 +506,36 @@ export class WfsAttributePermissionsComponent implements OnChanges, OnDestroy {
     return this.translate.instant('wfsQuery.assign');
   }
 
-  private async loadQueryCatalog(): Promise<WfsQueryTask[] | undefined> {
-    if (this.queryTasks) return this.queryTasks;
-    if (this.queryLoading) return undefined;
+  private loadQueryCatalog(): Promise<WfsQueryTask[] | undefined> {
+    if (this.queryTasks) return Promise.resolve(this.queryTasks);
+    if (this.queryCatalogRequest) return this.queryCatalogRequest;
     const revision = this.revision;
     this.queryLoading = true;
     this.queryError = false;
-    try {
-      const catalog = await firstValueFrom(this.http.get<WfsQueryTask[]>(
-        this.cartographies.resourceService.getResourceUrl('wfs-query-catalog')));
-      if (revision !== this.revision) return undefined;
-      this.queryTasks = catalog;
-      if (this.schema && this.cartographyId && this.fieldQueries) {
-        void this.loadCrossTaskConflicts(revision, this.cartographyId, this.schema.featureType);
+    const request = (async (): Promise<WfsQueryTask[] | undefined> => {
+      try {
+        const catalog = await firstValueFrom(this.http.get<WfsQueryTask[]>(
+          this.cartographies.resourceService.getResourceUrl('wfs-query-catalog')));
+        if (revision !== this.revision) return undefined;
+        this.queryTasks = catalog;
+        if (this.schema && this.cartographyId && this.fieldQueries) {
+          void this.loadCrossTaskConflicts(revision, this.cartographyId, this.schema.featureType);
+        }
+        return catalog;
+      } catch {
+        if (revision === this.revision) this.queryError = true;
+        return undefined;
+      } finally {
+        if (this.queryCatalogRequest === request) this.queryCatalogRequest = undefined;
+        if (revision === this.revision) {
+          this.queryLoading = false;
+          this.refresh.next(true);
+          this.changeDetector.markForCheck();
+        }
       }
-      return catalog;
-    } catch {
-      if (revision === this.revision) this.queryError = true;
-      return undefined;
-    } finally {
-      if (revision === this.revision) {
-        this.queryLoading = false;
-        this.refresh.next(true);
-        this.changeDetector.markForCheck();
-      }
-    }
+    })();
+    this.queryCatalogRequest = request;
+    return request;
   }
 
   private async loadCrossTaskConflicts(revision: number, cartography: number, featureType: string): Promise<void> {

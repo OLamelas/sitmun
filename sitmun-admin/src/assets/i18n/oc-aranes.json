@@ -99,6 +99,7 @@
   "wfsQuery.actionNeedsTotal": "Indicatz era ròta deth totau de hilères de cada hònt API entà utilizar ua accion d’escritura.",
   "wfsQuery.parameterPathHint": "Causitz un camp o escrivetz-ne era ròta laguens dera hilèra, encara que non se mòstre en panèu.",
   "wfsQuery.invalidAction": "Revisatz eth prètzhèt d’escritura e es sòns paramètres. S’atiuvatz era reconciliacion, higetz aumens ua comprovacion.",
+  "wfsQuery.actionConflict": "La tasca d’escritura {{task}} ja s’utiliza ath panèl «{{panel}}».",
   "wfsAttributePolicy.title": "Permisi des atributs WFS",
   "wfsAttributePolicy.visible": "Visible",
   "wfsAttributePolicy.presentationWarning": "Era visibilitat sonque afecte eth formulari e non impedís liéger eth camp. Marcar-lo coma generat non configure eth servici entà generar-lo.",

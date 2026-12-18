@@ -77,11 +77,17 @@ export interface WfsFieldQueries {
   panel?: WfsQueryPanel;
 }
 
-/** Panels of a configuration, including the legacy single-panel shape. */
+function samePanel(first: WfsQueryPanel, second: WfsQueryPanel): boolean {
+  return first === second || JSON.stringify(first) === JSON.stringify(second);
+}
+
+/** Panels of a configuration, including the legacy single-panel shape without duplicates. */
 export function wfsPanels(config: WfsFieldQueries | undefined): WfsQueryPanel[] {
   if (!config) return [];
   const panels = config.panels ?? [];
-  return config.panel && !panels.includes(config.panel) ? [...panels, config.panel] : panels.length ? panels : [];
+  if (!config.panel) return [...panels];
+  return panels.some((panel) => samePanel(panel, config.panel!))
+    ? [...panels] : [...panels, config.panel];
 }
 
 /** Assignment confirmed in the picker but not yet configured. Admin draft state only. */
@@ -145,10 +151,15 @@ export function readWfsFieldQueries(raw: unknown, editingTaskId?: number): WfsFi
   if (config.panels !== undefined && (!Array.isArray(config.panels) || config.panels.length > 16
       || config.panels.some((panel) => !validPanel(panel)))) return undefined;
   if (config.panel && !validPanel(config.panel)) return undefined;
-  const normalizedPanels = config.panels?.length
-    ? [...config.panels, ...(config.panel && !config.panels.includes(config.panel) ? [config.panel] : [])]
+  const panels = config.panels ?? [];
+  const mergedPanels = config.panels !== undefined || config.panel
+    ? [...panels, ...(config.panel && !panels.some((panel) => samePanel(panel, config.panel!))
+      ? [config.panel] : [])]
     : undefined;
-  return {...config, version: 2, bindings, ...(normalizedPanels ? {panels: normalizedPanels, panel: undefined} : {})} as WfsFieldQueries;
+  const normalized = {...config, version: 2, bindings,
+    ...(mergedPanels ? {panels: mergedPanels} : {})} as WfsFieldQueries;
+  delete normalized.panel;
+  return normalized;
 }
 
 function validPanel(panel: WfsQueryPanel): boolean {

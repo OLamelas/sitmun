@@ -99,6 +99,7 @@
   "wfsQuery.actionNeedsTotal": "Indique o caminho do total de linhas de cada fonte API para usar uma ação de escrita.",
   "wfsQuery.parameterPathHint": "Escolha um campo ou escreva o seu caminho na linha, mesmo que não seja apresentado no painel.",
   "wfsQuery.invalidAction": "Reveja a tarefa de escrita e os seus parâmetros. Se ativou a reconciliação, adicione pelo menos uma verificação.",
+  "wfsQuery.actionConflict": "A tarefa de escrita {{task}} já é usada no painel «{{panel}}».",
   "wfsAttributePolicy.title": "Permissões de atributos WFS",
   "wfsAttributePolicy.visible": "Visível",
   "wfsAttributePolicy.presentationWarning": "A visibilidade afeta apenas o formulário e não impede a leitura do campo. Marcar como gerado não configura o serviço para o gerar.",

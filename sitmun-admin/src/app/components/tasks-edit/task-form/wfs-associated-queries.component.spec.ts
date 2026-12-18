@@ -43,7 +43,6 @@ describe('WFS associated queries tab', () => {
     fixture.detectChanges();
     await settle();
     http.expectOne('/api/wfs-query-catalog').flush([{id: 5, name: 'Cens', scope: 'API', parameters: []}]);
-    http.expectOne('/api/wfs-action-catalog').flush([]);
     await settle();
     if (fieldQueries) {
       http.expectOne((request) => request.url === '/api/cartographies/8/wfs-query-conflicts'
@@ -116,8 +115,9 @@ describe('WFS associated queries tab', () => {
       ])})
     }));
     expect(changes).toHaveBeenCalledWith(expect.objectContaining({
-      version: 2, bindings: expect.arrayContaining([original.bindings[0], configured]), panel: original.panel
+      version: 2, bindings: expect.arrayContaining([original.bindings[0], configured]), panels: [original.panel]
     }));
+    expect(changes.mock.calls[0][0]).not.toHaveProperty('panel');
   });
 
   it('keeps task config unchanged when dialog is cancelled and retires only selected binding', async () => {
@@ -129,10 +129,27 @@ describe('WFS associated queries tab', () => {
     await component.configure(binding);
     expect(changes).not.toHaveBeenCalled();
     component.remove(binding as never);
-    expect(changes).toHaveBeenCalledWith({...original, version: 2, bindings: []});
-    expect(changes.mock.calls[0][0].panel).toEqual(original.panel);
-    component.removePanel();
-    expect(changes).toHaveBeenLastCalledWith(null);
+    expect(changes).toHaveBeenCalledWith({version: 2, cartographyId: 8, featureType: schema.featureType,
+      bindings: [], panels: [panel]});
+    expect(changes.mock.calls[0][0]).not.toHaveProperty('panel');
+  });
+
+  it('retires the query configuration when the last binding is removed without panels', async () => {
+    await loadCatalog({version: 2, cartographyId: 8, featureType: schema.featureType, bindings: [binding]});
+    const changes = jest.fn();
+    component.fieldQueriesChange.subscribe(changes);
+    component.remove(binding as never);
+    expect(changes).toHaveBeenCalledWith(null);
+  });
+
+  it('owns only bindings and no longer renders panel editing controls', async () => {
+    await loadCatalog({version: 2, cartographyId: 8, featureType: schema.featureType,
+      bindings: [binding], panel});
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('.query-table tbody tr')).not.toBeNull();
+    const buttons = Array.from(host.querySelectorAll('button')).map((button) => button.textContent?.trim() ?? '');
+    expect(buttons).not.toContain('wfsQuery.removePanel');
+    expect(buttons.filter((text) => text.includes('Compare'))).toHaveLength(0);
   });
 
   it('excludes hidden, generated and non-editable fields as destinations', async () => {
@@ -143,7 +160,6 @@ describe('WFS associated queries tab', () => {
     fixture.detectChanges();
     await settle();
     http.expectOne('/api/wfs-query-catalog').flush([]);
-    http.expectOne('/api/wfs-action-catalog').flush([]);
     await settle();
     expect(component.canConfigure).toBe(true);
     expect(component.targets).toEqual([]);

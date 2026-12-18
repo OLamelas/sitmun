@@ -233,7 +233,12 @@ function cloneDraft<T>(value: T): T {
             (click)="addAction(comparison)">{{ 'wfsQuery.addAction' | translate }}</button></div>
         }
       }
-      @if (issue(); as error) { <p role="status">{{ ('wfsQuery.' + error) | translate }}</p> }
+      @if (issue(); as error) {
+        <p role="status">{{ ('wfsQuery.' + error) | translate }}</p>
+        @if (actionConflict; as conflict) {
+          <p role="status">{{ 'wfsQuery.actionConflict' | translate:{task: conflict.taskId, panel: conflict.panelTitle || ('wfsQuery.panel' | translate)} }}</p>
+        }
+      }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       @if (removable) { <button mat-button type="button" (click)="remove()">{{ 'wfsQuery.remove' | translate }}</button> }
@@ -255,9 +260,11 @@ export class WfsQueryDialogComponent {
   /** Only comparison panels can be retired from this dialog. */
   readonly removable = this.data.kind === 'panel' && !!this.data.panel;
   notice = '';
+  actionConflict?: {taskId: number; panelTitle: string};
   get lockTask(): boolean { return this.data.kind === 'binding' && !!this.data.lockTask; }
-  private readonly otherActionIds = new Set<number>(this.data.kind === 'panel'
-    ? (this.data.others ?? []).flatMap((panel) => panel.actions ?? []).map((action) => action.taskId) : []);
+  private readonly otherActionPanels = new Map<number, string>(this.data.kind === 'panel'
+    ? (this.data.others ?? []).flatMap((panel) => (panel.actions ?? []).map((action) =>
+      [action.taskId, panel.title.trim()] as const)) : []);
 
   constructor() {
     if (this.panel && !this.panel.trigger) this.panel.trigger = {mode: 'manual'};
@@ -375,6 +382,7 @@ export class WfsQueryDialogComponent {
   }
 
   issue(): string | undefined {
+    this.actionConflict = undefined;
     if (this.binding && this.data.kind === 'binding') {
       const binding = this.binding;
       if (!this.validSource(binding)) return 'invalidInputs';
@@ -389,9 +397,19 @@ export class WfsQueryDialogComponent {
         && source.columns.every((column) => column.label.trim() && this.keyPath(column.path))))) return 'invalidPanel';
     if (this.panel && !this.validPanelTrigger(this.panel)) return 'invalidTrigger';
     const actions = this.panel?.actions ?? [];
-    if (new Set(actions.map((action) => action.taskId)).size !== actions.length
-        || actions.some((action) => this.otherActionIds.has(action.taskId))
-        || !actions.every((action) => this.validAction(action))) return 'invalidAction';
+    const seen = new Set<number>();
+    for (const action of actions) {
+      if (seen.has(action.taskId)) {
+        this.actionConflict = {taskId: action.taskId, panelTitle: this.panel?.title.trim() ?? ''};
+        return 'invalidAction';
+      }
+      seen.add(action.taskId);
+      if (this.otherActionPanels.has(action.taskId)) {
+        this.actionConflict = {taskId: action.taskId, panelTitle: this.otherActionPanels.get(action.taskId)!};
+        return 'invalidAction';
+      }
+    }
+    if (!actions.every((action) => this.validAction(action))) return 'invalidAction';
     return undefined;
   }
 

@@ -127,13 +127,16 @@ describe('WFS query behaviour dialog', () => {
   });
 
   it('never offers removal for row bindings', () => {
-    expect(create(bindingData()).fixture.nativeElement.textContent).not.toContain('wfsQuery.remove');
+    const buttons: NodeListOf<HTMLButtonElement> = create(bindingData()).fixture.nativeElement
+      .querySelectorAll('mat-dialog-actions button');
+    expect(Array.from(buttons).map((button) => button.textContent)).not.toContain('wfsQuery.remove');
   });
 
   it('offers removal for an existing comparison panel', () => {
     const panel = {title: 'Comparison', left: source(), right: source()};
-    expect(create({kind: 'panel', panel, fields: [], tasks: [], point: false, writeTasks: []})
-      .fixture.nativeElement.textContent).toContain('wfsQuery.remove');
+    const buttons: NodeListOf<HTMLButtonElement> = create({kind: 'panel', panel, fields: [], tasks: [], point: false,
+      writeTasks: []}).fixture.nativeElement.querySelectorAll('mat-dialog-actions button');
+    expect(Array.from(buttons).map((button) => button.textContent)).toContain('wfsQuery.remove');
   });
 
   it('requires a watched field for an automatic panel trigger', () => {
@@ -204,5 +207,34 @@ describe('WFS query behaviour dialog', () => {
       .map((label) => label.nativeElement.textContent.trim());
     expect(labels.indexOf('wfsQuery.panelTrigger')).toBeGreaterThanOrEqual(0);
     expect(labels.indexOf('wfsQuery.panelTrigger')).toBeLessThan(labels.indexOf('wfsQuery.task'));
+  });
+
+  it('rejects two actions using the same write task inside one panel with a specific conflict', () => {
+    const validSource = {label: 'Source', queryTaskId: 5, inputs: [], itemsPath: 'items', keyPath: 'id',
+      columns: [{label: 'ID', path: 'id'}]};
+    const writeTask = {id: 7, name: 'Write', parameters: [{name: 'ref', required: true, dataType: 'string'}]};
+    const action = {label: 'Apply', taskId: 7, source: 'left' as const, maxItems: 1, parameters: {ref: 'id'}};
+    const panel = {title: 'Compare', left: validSource, right: validSource, actions: [action, {...action}]};
+    const {fixture} = create({kind: 'panel', panel, others: [], fields: [row('{urn:a}name')],
+      tasks: [{...task, parameters: []}], point: false, writeTasks: [writeTask]});
+    const component = fixture.componentInstance;
+    expect(component.issue()).toBe('invalidAction');
+    expect(component.actionConflict).toEqual({taskId: 7, panelTitle: 'Compare'});
+    const apply = fixture.nativeElement.querySelector('mat-dialog-actions button:last-child') as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+  });
+
+  it('reports the conflicting sibling panel, including a converted legacy panel', () => {
+    const validSource = {label: 'Source', queryTaskId: 5, inputs: [], itemsPath: 'items', keyPath: 'id',
+      columns: [{label: 'ID', path: 'id'}]};
+    const writeTask = {id: 7, name: 'Write', parameters: [{name: 'ref', required: true, dataType: 'string'}]};
+    const action = {label: 'Apply', taskId: 7, source: 'left' as const, maxItems: 1, parameters: {ref: 'id'}};
+    const sibling = {title: 'Legacy panel', left: validSource, right: validSource, actions: [action]};
+    const panel = {title: 'Compare', left: validSource, right: validSource, actions: [{...action}]};
+    const {fixture} = create({kind: 'panel', panel, others: [sibling], fields: [row('{urn:a}name')],
+      tasks: [{...task, parameters: []}], point: false, writeTasks: [writeTask]});
+    const component = fixture.componentInstance;
+    expect(component.issue()).toBe('invalidAction');
+    expect(component.actionConflict).toEqual({taskId: 7, panelTitle: 'Legacy panel'});
   });
 });

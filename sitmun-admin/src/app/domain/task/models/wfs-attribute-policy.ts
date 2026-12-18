@@ -38,7 +38,7 @@ export function isWfsSchema(raw: unknown): raw is WfsAttributeSchema { // TODO: 
   const attributes = schema.attributes as WfsAttributeSchema['attributes'];
   return attributes.every((field) => !!field && typeof field.name === 'string'
       && typeof field.namespace === 'string' && typeof field.geometry === 'boolean'
-      && typeof field.generated === 'boolean' && typeof field.type === 'string' && !!field.type.trim()
+      && typeof field.type === 'string' && !!field.type.trim()
       && isWfsIdentity(`{${field.namespace}}${field.name}`))
     && new Set(attributes.map((field) => `{${field.namespace}}${field.name}`)).size === attributes.length;
 }

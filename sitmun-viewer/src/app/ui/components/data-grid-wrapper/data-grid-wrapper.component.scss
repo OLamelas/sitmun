@@ -1,0 +1,15 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.grid-container {
+  max-width: 100%;
+  overflow: auto;
+  min-width: 0;
+}
+
+ag-grid-angular {
+  display: block;
+  width: 100%;
+}

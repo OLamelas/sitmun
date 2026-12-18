@@ -1,5 +1,5 @@
 import { Observable, of, Subject } from 'rxjs';
-import { normalizeWfsFieldQueries, WfsFieldQueryDraft, WfsQueryBinding } from './wfs-field-query-draft';
+import { comparisonInputObserved, deriveComparisonInput, normalizeWfsFieldQueries, WfsFieldQueryDraft, WfsQueryBinding } from './wfs-field-query-draft';
 import { FieldQueryResponse } from '../services/wfs-field-query.service';
 import { queryGeometry } from './wfs-query-geometry';
 
@@ -10,6 +10,39 @@ const portal: WfsQueryBinding = {
 };
 
 describe('WFS draft queries', () => {
+  it('derives changed fields and observed trigger reasons from panel snapshots', () => {
+    const source = (inputs: WfsQueryBinding['inputs']) => ({label: 'Source', queryTaskId: 1, inputs,
+      itemsPath: '', keyPath: 'id', columns: [{label: 'ID', path: 'id'}]});
+    const panel = {
+      title: 'Comparison',
+      trigger: {mode: 'onDependencyChange' as const, watchFields: ['{}street'], watchGeometry: true},
+      left: source([{parameter: 'street', fromField: '{}street'}, {parameter: 'district', fromField: '{}district'},
+        {parameter: 'x', coordinate: 'x' as const, crs: 'EPSG:25831'}]),
+      right: source([])
+    };
+    const first = {left: {street: 'A', district: 'D1', x: 1}, right: {}, geometry: 'P1'};
+    const unobserved = deriveComparisonInput(panel, {left: {street: 'A', district: 'D2', x: 1}, right: {}, geometry: 'P1'}, first);
+    expect(unobserved.changedFields).toEqual(['{}district']);
+    expect(unobserved.geometryChanged).toBe(false);
+    expect(comparisonInputObserved(panel, unobserved)).toBe(false);
+
+    const watched = deriveComparisonInput(panel, {left: {street: 'B', district: 'D1', x: 1}, right: {}, geometry: 'P1'}, first);
+    expect(watched.changedFields).toEqual(['{}street']);
+    expect(comparisonInputObserved(panel, watched)).toBe(true);
+
+    const geometry = deriveComparisonInput(panel, {left: {street: 'A', district: 'D1', x: 1}, right: {}, geometry: 'P2'}, first);
+    expect(geometry.geometryChanged).toBe(true);
+    expect(comparisonInputObserved(panel, geometry)).toBe(true);
+    expect(comparisonInputObserved({...panel, trigger: {mode: 'onDependencyChange', watchFields: ['{}street'],
+      watchGeometry: false}}, geometry)).toBe(false);
+
+    const unusedGeometry = {...panel, left: source([{parameter: 'street', fromField: '{}street'}]),
+      right: source([])};
+    expect(deriveComparisonInput(unusedGeometry,
+      {left: {street: 'A'}, right: {}, geometry: 'P2'}, {left: {street: 'A'}, right: {}, geometry: 'P1'})
+      .geometryChanged).toBe(false);
+  });
+
   it('normalizes legacy choose/fill definitions deterministically and omits show mode', () => {
     const legacy = {version: 1 as const, cartographyId: 5, featureType: '{urn:a}roads', bindings: [
       {...portal, field: '{}portal', result: {mode: 'select' as const, itemsPath: '', valuePath: 'id',

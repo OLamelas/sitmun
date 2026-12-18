@@ -23,6 +23,10 @@
     "node": ">=24.22.0"
   },
   "dependencies": {
+    "@ag-grid-community/angular": "catalog:",
+    "@ag-grid-community/client-side-row-model": "catalog:",
+    "@ag-grid-community/core": "catalog:",
+    "@ag-grid-community/styles": "catalog:",
     "@angular/animations": "catalog:",
     "@angular/cdk": "catalog:",
     "@angular/common": "catalog:",

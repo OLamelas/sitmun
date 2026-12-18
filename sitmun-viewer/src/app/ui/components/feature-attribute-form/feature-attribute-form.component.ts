@@ -10,7 +10,7 @@ import type { AppTasks } from '@api/model/app-cfg';
 import { WfsFieldQueryService } from '../../../services/wfs-field-query.service';
 import type { WfsActionContext } from '../../../services/wfs-comparison-action.service';
 import { wfsAttributeIdentity } from '../../../utils/wfs-attribute-policy';
-import { WfsFieldQueries, WfsFieldQueryDraft, WfsQueryInput, queryInputValues, queryParameters, wfsPanels } from '../../../utils/wfs-field-query-draft';
+import { WfsComparisonInput, WfsComparisonSnapshot, WfsFieldQueries, WfsFieldQueryDraft, WfsQueryInput, deriveComparisonInput, queryInputValues, queryParameters, wfsPanels } from '../../../utils/wfs-field-query-draft';
 import { QueryScalar, queryScalar } from '../../../utils/wfs-field-query-response';
 import { queryGeometry } from '../../../utils/wfs-query-geometry';
 import type { MapQueryCandidate } from '../../../utils/wfs-field-query-draft';
@@ -214,7 +214,7 @@ interface FieldRow {
         @if (panels.length) {
           @for (panel of panels; track $index; let index = $index) {
             <app-wfs-query-comparison [panel]="panel"
-              [leftInputs]="panelInputs[index]?.left" [rightInputs]="panelInputs[index]?.right"
+              [input]="panelInputs[index]"
               [read]="readQuery" [disabled]="queriesDisabled"
               [actionContext]="actionContext" [actionBlocked]="queriesDisabled || dirty || pending" />
           }
@@ -262,7 +262,9 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
   rows: FieldRow[] = [];
   dirty = false;
   queryDraft?: WfsFieldQueryDraft;
-  panelInputs: {left?: Record<string, QueryScalar>; right?: Record<string, QueryScalar>}[] = [];
+  panelInputs: WfsComparisonInput[] = [];
+  private lastPanelSnapshots: WfsComparisonSnapshot[] = [];
+  private panelDefinitions = '';
   actionContext?: WfsActionContext;
 
   get panels() { return wfsPanels(this.fieldQueries?.config); }
@@ -495,8 +497,24 @@ export class FeatureAttributeFormComponent implements OnChanges, OnDestroy {
   private updateComparisonInputs(): void {
     const context = {field: this.readQueryField, coordinate: this.readQueryCoordinate};
     const params = (inputs: WfsQueryInput[]) => queryParameters(inputs, queryInputValues(inputs, context));
-    const next = this.panels.map((panel) => ({left: params(panel.left.inputs), right: params(panel.right.inputs)}));
-    if (JSON.stringify(next) !== JSON.stringify(this.panelInputs)) this.panelInputs = next;
+    const geometry = JSON.stringify(this.queryPoint);
+    const panels = this.panels;
+    const definition = JSON.stringify(panels);
+    const definitionsChanged = definition !== this.panelDefinitions;
+    if (definitionsChanged) {
+      this.panelDefinitions = definition;
+      this.lastPanelSnapshots = [];
+    }
+    const snapshots: WfsComparisonSnapshot[] = panels.map((panel) => ({
+      left: params(panel.left.inputs), right: params(panel.right.inputs), geometry
+    }));
+    const snapshotSignature = (items: WfsComparisonSnapshot[]) => JSON.stringify(items);
+    if (!definitionsChanged && this.lastPanelSnapshots.length === snapshots.length
+        && snapshotSignature(snapshots) === snapshotSignature(this.lastPanelSnapshots)) return;
+    const next = panels.map((panel, index) =>
+      deriveComparisonInput(panel, snapshots[index], this.lastPanelSnapshots[index]));
+    this.lastPanelSnapshots = snapshots;
+    this.panelInputs = next;
   }
 
   enumerations(field: AttributeFormField): string[] {

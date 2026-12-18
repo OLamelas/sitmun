@@ -1,0 +1,13 @@
+.provenance-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.provenance-matched { background: #e7f4ea; color: #1d5e33; }
+.provenance-leftOnly, .provenance-rightOnly { background: #fff6da; color: #674b00; }
+.provenance-unknown { background: #efefef; color: #444; }
+.provenance-invalid { background: #ffebeb; color: #8a1f1f; }

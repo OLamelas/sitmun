@@ -339,6 +339,53 @@ describe('FeatureAttributeFormComponent', () => {
     expect(component.panels.map((panel) => panel.title)).toEqual(['First', 'Second']);
   });
 
+  it('propagates comparison trigger changes from fields and ignores unobserved inputs until refresh', () => {
+    const makeField = (name: string, value: string) => {
+      const original = field();
+      return {...original, name, value, verified: true, schema: {...original.schema!, name}};
+    };
+    const source = (queryTaskId: number, label: string) => ({label, queryTaskId, inputs: [],
+      itemsPath: '', keyPath: 'id', columns: [{label: 'ID', path: 'id'}]});
+    fixture.componentRef.setInput('fields', [makeField('street', 'C1'), makeField('district', 'D1')]);
+    fixture.componentRef.setInput('fieldQueries', {
+      config: {version: 2, cartographyId: 1, featureType: '{urn:test}addresses', bindings: [], panels: [{
+        title: 'Street comparison', trigger: {mode: 'onDependencyChange', watchFields: ['{}street']},
+        left: {...source(72, 'API'), inputs: [
+          {parameter: 'street', fromField: '{}street'}, {parameter: 'district', fromField: '{}district'}]},
+        right: source(73, 'Database')
+      }]},
+      tasks: [{id: 'task/72', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/72'},
+        {id: 'task/73', scope: 'SQL', wfsReadUrl: '/proxy/1/2/WFS-SQL/73'}]
+    });
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/proxy/1/2/WFS-SQL/72?street=C1&district=D1').flush([]);
+    http.expectOne('/proxy/1/2/WFS-SQL/73').flush([]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-wfs-query-comparison .stale-warning')).toBeNull();
+
+    component.rows[1].group.controls.text.setValue('D2');
+    fixture.detectChanges();
+    http.expectNone((request) => request.url.startsWith('/proxy/1/2/WFS-SQL/'));
+    expect(fixture.nativeElement.querySelector('app-wfs-query-comparison .stale-warning')).not.toBeNull();
+    const refresh = fixture.nativeElement.querySelector(
+      'app-wfs-query-comparison .refresh-button') as HTMLButtonElement;
+    expect(refresh).not.toBeNull();
+    refresh.click();
+    http.expectOne('/proxy/1/2/WFS-SQL/72?street=C1&district=D2').flush([]);
+    http.expectOne('/proxy/1/2/WFS-SQL/73').flush([]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-wfs-query-comparison .stale-warning')).toBeNull();
+
+    component.rows[0].group.controls.text.setValue('C2');
+    fixture.detectChanges();
+    http.expectOne('/proxy/1/2/WFS-SQL/72?street=C2&district=D2').flush([]);
+    http.expectOne('/proxy/1/2/WFS-SQL/73').flush([]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-wfs-query-comparison .stale-warning')).toBeNull();
+    http.verify();
+  });
+
   it('renders enabled, labelled draft controls without mutating the feature', () => {
     const input: HTMLTextAreaElement = fixture.nativeElement.querySelector('textarea.attribute-value');
     expect(input.value).toBe('old');

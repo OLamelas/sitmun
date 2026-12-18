@@ -110,6 +110,56 @@ export function wfsPanels(config: WfsFieldQueries | undefined): WfsComparisonPan
   return config.panel && !panels.includes(config.panel) ? [...panels, config.panel] : panels.length ? panels : [];
 }
 
+export interface WfsComparisonParameters {
+  left?: Record<string, QueryScalar>;
+  right?: Record<string, QueryScalar>;
+}
+
+export interface WfsComparisonSnapshot extends WfsComparisonParameters {
+  geometry?: string;
+}
+
+export interface WfsComparisonInput extends WfsComparisonSnapshot {
+  mode: WfsQueryBinding['trigger']['mode'];
+  changedFields: string[];
+  geometryChanged: boolean;
+}
+
+/** Derives current panel inputs and the fields/geometry that changed since the previous snapshot. */
+export function deriveComparisonInput(
+  panel: WfsComparisonPanel,
+  current: WfsComparisonSnapshot,
+  previous?: WfsComparisonSnapshot
+): WfsComparisonInput {
+  const changedFields = new Set<string>();
+  let geometryChanged = false;
+  if (previous) {
+    for (const side of ['left', 'right'] as const) {
+      for (const input of panel[side].inputs) {
+        const before = previous[side]?.[input.parameter];
+        const after = current[side]?.[input.parameter];
+        if (!Object.is(before, after)) {
+          if (input.fromField) changedFields.add(input.fromField);
+          else if (input.coordinate) geometryChanged = true;
+        }
+      }
+    }
+    const usesGeometry = [panel.left, panel.right]
+      .some((source) => source.inputs.some((input) => !!input.coordinate));
+    if (usesGeometry && previous.geometry !== current.geometry) geometryChanged = true;
+  }
+  return {mode: panel.trigger?.mode ?? 'manual',
+    left: current.left, right: current.right, geometry: current.geometry,
+    changedFields: [...changedFields], geometryChanged};
+}
+
+export function comparisonInputObserved(panel: WfsComparisonPanel, input: WfsComparisonInput): boolean {
+  const trigger = panel.trigger;
+  if (trigger?.mode !== 'onDependencyChange') return false;
+  return input.changedFields.some((field) => trigger.watchFields?.includes(field))
+    || (input.geometryChanged && !!trigger.watchGeometry);
+}
+
 export interface WfsQueryInputs {
   field(identity: string): QueryScalar | undefined;
   coordinate(input: WfsQueryInput): QueryScalar | undefined;

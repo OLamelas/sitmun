@@ -23,6 +23,8 @@
   "wfsQuery.keep": "Conserva el valor",
   "wfsQuery.pending": "Trieu un resultat nou, marqueu el camp com a nul si ho admet o restaureu l’entrada original.",
   "wfsQuery.compare": "Compara les fonts",
+  "wfsQuery.staleResults": "Els resultats no corresponen a les entrades actuals. No es poden executar accions fins que actualitzis la comparació.",
+  "wfsQuery.refreshComparison": "Actualitza la comparació",
   "wfsQuery.selection": "Selecció",
   "wfsQuery.selectAll": "Selecciona totes les files",
   "wfsQuery.deselectAll": "Desselecciona totes les files",

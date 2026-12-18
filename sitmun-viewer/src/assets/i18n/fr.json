@@ -23,6 +23,8 @@
   "wfsQuery.keep": "Conserver la valeur",
   "wfsQuery.pending": "Choisissez un nouveau résultat, sélectionnez nul si le champ le permet ou rétablissez la valeur d’origine.",
   "wfsQuery.compare": "Comparer les sources",
+  "wfsQuery.staleResults": "Les résultats ne correspondent pas aux entrées actuelles. Les actions sont désactivées jusqu’à l’actualisation de la comparaison.",
+  "wfsQuery.refreshComparison": "Actualiser la comparaison",
   "wfsQuery.selection": "Sélection",
   "wfsQuery.selectAll": "Sélectionner toutes les lignes",
   "wfsQuery.deselectAll": "Désélectionner toutes les lignes",

@@ -1,11 +1,14 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Injector, Input, OnChanges, OnDestroy, SimpleChanges, inject } from '@angular/core';
-import { TranslatePipe } from '@ngx-translate/core';
+import type { ColDef } from '@ag-grid-community/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Observable, Subscription } from 'rxjs';
 import type { FieldQueryResponse } from '../../../services/wfs-field-query.service';
-import { WfsComparisonAction, WfsComparisonPanel, WfsComparisonSource } from '../../../utils/wfs-field-query-draft';
+import { WfsComparisonAction, WfsComparisonPanel, WfsComparisonSource, WfsComparisonInput, WfsComparisonSnapshot, comparisonInputObserved, deriveComparisonInput } from '../../../utils/wfs-field-query-draft';
 import { WfsActionContext, WfsActionItem, WfsComparisonActionService } from '../../../services/wfs-comparison-action.service';
 import { InvalidQueryInputError, QueryResponseFormatError, QueryScalar, countedQueryRows, partialQueryRows, queryKey, queryRows } from '../../../utils/wfs-field-query-response';
 import { compareQueryRows, QueryComparisonRow } from '../../../utils/wfs-query-comparison';
+import { DataGridWrapperComponent } from '../data-grid-wrapper/data-grid-wrapper.component';
+import { WfsComparisonProvenanceCellComponent } from './wfs-comparison-provenance-cell.component';
 
 type Parameters = Record<string, QueryScalar>;
 type SourceState = {
@@ -20,17 +23,29 @@ const MAX_ROWS = 500;
 @Component({
   selector: 'app-wfs-query-comparison',
   standalone: true,
-  imports: [TranslatePipe],
+  imports: [TranslatePipe, DataGridWrapperComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./wfs-query-comparison.component.css'],
   template: `
     <section [attr.aria-label]="panel.title">
       <header class="panel-header">
         <h3>{{ panel.title }}</h3>
-        @if ((panel.trigger?.mode ?? 'manual') === 'manual') {
-          <button class="compare-button" type="button" [disabled]="disabled" (click)="compare()">{{ 'wfsQuery.compare' | translate }}</button>
-        }
+        <div class="header-actions">
+          @if ((panel.trigger?.mode ?? 'manual') === 'manual' && !stale) {
+            <button class="compare-button" type="button" [disabled]="disabled || isLoading" (click)="compare()">{{ 'wfsQuery.compare' | translate }}</button>
+          }
+          @if (stale || (failed && (panel.trigger?.mode ?? 'manual') !== 'manual')) {
+            <button class="compare-button refresh-button" type="button" [disabled]="disabled || isLoading"
+              (click)="refreshComparison()">{{ 'wfsQuery.refreshComparison' | translate }}</button>
+          }
+        </div>
       </header>
+      @if (stale) {
+        <p class="stale-warning" role="alert">{{ 'wfsQuery.staleResults' | translate }}</p>
+        @if (!hasRequiredInputs) { <p role="status">{{ 'wfsQuery.waiting' | translate }}</p> }
+      } @else if (!hasRequiredInputs) {
+        <p role="status">{{ 'wfsQuery.waiting' | translate }}</p>
+      }
       <div class="sources">
         @for (item of [left, right]; track $index) {
           <div class="source" [attr.data-status]="item.status">
@@ -41,45 +56,9 @@ const MAX_ROWS = 500;
         }
       </div>
       @if (rows.length) {
-        <div class="comparison-table" tabindex="0" [attr.aria-label]="panel.title">
-        <table>
-          <caption>{{ panel.title }}</caption>
-          <thead><tr>
-            <th scope="col">
-              <label class="selection-header">
-                <input type="checkbox" [checked]="allSelected" [indeterminate]="partiallySelected"
-                  [disabled]="disabled || !selectableRows.length"
-                  [attr.aria-label]="(allSelected ? 'wfsQuery.deselectAll' : 'wfsQuery.selectAll') | translate"
-                  (change)="toggleAll($any($event.target).checked)" />
-                <span>{{ 'wfsQuery.selection' | translate }}</span>
-              </label>
-            </th>
-            <th scope="col">{{ 'wfsQuery.key' | translate }}</th>
-            <th scope="col">{{ 'wfsQuery.provenance' | translate }}</th>
-            @for (source of [panel.left, panel.right]; track $index) {
-              @for (column of source.columns; track $index) {
-                <th scope="col">{{ source.label }} · {{ column.label }}</th>
-              }
-            }
-          </tr></thead>
-          <tbody>
-            @for (row of rows; track $index; let index = $index) {
-              <tr>
-                <td>
-                  <input type="checkbox" [checked]="selection.has(row.key ?? '')"
-                    [attr.aria-label]="('wfsQuery.selection' | translate) + ' ' + (row.key ?? (index + 1))"
-                    [disabled]="!selectable(row)"
-                    (change)="select(row, $any($event.target).checked)" />
-                </td>
-                <th scope="row">{{ row.key ?? '-' }}</th>
-                <td><span [class]="'provenance-badge provenance-' + row.status">{{ ('wfsQuery.' + row.status) | translate }}</span></td>
-                @for (column of panel.left.columns; track $index) { <td>{{ cell(row.left, column.path) }}</td> }
-                @for (column of panel.right.columns; track $index) { <td>{{ cell(row.right, column.path) }}</td> }
-              </tr>
-            }
-          </tbody>
-        </table>
-        </div>
+        <app-data-grid-wrapper [rowData]="rows" [columnDefs]="columnDefs" [ariaLabel]="panel.title"
+          [isRowSelectable]="isGridRowSelectable" [getRowId]="getGridRowId"
+          (selectionChange)="onGridSelectionChange($event)" />
       }
       @if (panel.actions?.length) {
         <div class="actions">
@@ -88,7 +67,7 @@ const MAX_ROWS = 500;
             <p role="status">{{ 'wfsQuery.saveBeforeAction' | translate }}</p>
           } @else {
             @if (!verified && requiresVerification) {
-              <button type="button" [disabled]="actionBusy"
+              <button type="button" [disabled]="actionBusy || !isFresh"
                 (click)="verify()">{{ 'wfsQuery.verify' | translate }}</button>
             }
             @if (verificationStatus) {
@@ -102,7 +81,7 @@ const MAX_ROWS = 500;
                     <p role="status">{{ ('wfsQuery.action_' + state) | translate }}</p>
                   }
                   @if (state === 'unknown') {
-                    <button type="button" [disabled]="actionBusy"
+                    <button type="button" [disabled]="actionBusy || !isFresh"
                       (click)="reconcile(action)">{{ 'wfsQuery.reconcile' | translate }}</button>
                   }
                 }
@@ -124,93 +103,277 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
   @Input({required: true}) panel!: WfsComparisonPanel;
   @Input() leftInputs?: Parameters;
   @Input() rightInputs?: Parameters;
+  @Input() input?: WfsComparisonInput;
   @Input() disabled = false;
   @Input() actionContext?: WfsActionContext;
   @Input() actionBlocked = true;
   @Input({required: true}) read!: (id: number, inputs: Parameters) => Observable<FieldQueryResponse>;
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly injector = inject(Injector);
+  private readonly translate = inject(TranslateService);
   private request = new Subscription();
+  private requestId = 0;
   private actionRequest = new Subscription();
   left = initial();
   right = initial();
   rows: QueryComparisonRow[] = [];
+  columnDefs: ColDef<QueryComparisonRow>[] = [];
+  readonly isGridRowSelectable = (row: QueryComparisonRow): boolean => this.selectable(row);
+  private readonly generatedRowIds = new WeakMap<QueryComparisonRow, string>();
+  private nextGeneratedRowId = 0;
+  readonly getGridRowId = (row: QueryComparisonRow): string => {
+    if (row.key && row.status !== 'invalid') return `key:${row.key}`;
+    let id = this.generatedRowIds.get(row);
+    if (!id) {
+      id = `invalid:${this.nextGeneratedRowId++}`;
+      this.generatedRowIds.set(row, id);
+    }
+    return id;
+  };
   selection = new Set<string>();
   actionBusy = false;
   verified = false;
   verificationStatus = '';
   confirmation?: {action: WfsComparisonAction; items: WfsActionItem[]};
-  private autoRunSignature = '';
+  stale = false;
   private opened = false;
+  private initialTriggerPending = true;
+  private lastSnapshot?: WfsComparisonSnapshot;
+  private lastParametersSignature?: string;
+  private resultSnapshot?: string;
+  private languageChanges?: Subscription;
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['panel'] || changes['read']) this.opened = false;
-    if (changes['panel'] || changes['leftInputs'] || changes['rightInputs'] || changes['read'] || changes['disabled']) this.clear();
-    if (changes['actionContext'] || changes['actionBlocked'] || changes['leftInputs'] || changes['rightInputs']) {
-      this.actionRequest.unsubscribe();
-      this.actionRequest = new Subscription();
-      this.actionBusy = false;
-      this.verified = false;
-      this.verificationStatus = '';
-      this.confirmation = undefined;
+    this.ensureLanguageSubscription();
+    if (changes['panel'] || changes['read']) {
+      this.opened = false;
+      this.initialTriggerPending = true;
+      this.resetPanelState();
+      this.invalidateActions();
+      this.buildColumnDefs();
+      this.rememberCurrentSnapshot();
+      this.autoRunInitial();
+      return;
     }
-    this.autoRun();
+    if (changes['disabled']) {
+      this.resetPanelState();
+      this.invalidateActions();
+      this.lastSnapshot = undefined;
+      this.lastParametersSignature = undefined;
+      this.opened = false;
+      this.initialTriggerPending = true;
+      if (!this.disabled) {
+        this.rememberCurrentSnapshot();
+        this.autoRunInitial();
+      }
+      return;
+    }
+    if (changes['actionContext'] || changes['actionBlocked']) this.invalidateActions();
+    if (changes['input'] || changes['leftInputs'] || changes['rightInputs']) this.handleInputChange();
   }
-  ngOnDestroy(): void { this.request.unsubscribe(); this.actionRequest.unsubscribe(); }
 
-  /** Panels with the same configuration as field bindings run without an extra click. */
-  private autoRun(): void {
+  ngOnDestroy(): void {
+    this.request.unsubscribe();
+    this.actionRequest.unsubscribe();
+    this.languageChanges?.unsubscribe();
+  }
+
+  private ensureLanguageSubscription(): void {
+    if (this.languageChanges || !this.translate?.onLangChange) return;
+    this.languageChanges = this.translate.onLangChange.subscribe(() => {
+      this.buildColumnDefs();
+      this.changeDetector.markForCheck();
+    });
+  }
+
+  get isLoading(): boolean { return this.left.status === 'loading' || this.right.status === 'loading'; }
+  get failed(): boolean {
+    return ['error', 'invalidResponse'].includes(this.left.status)
+      || ['error', 'invalidResponse'].includes(this.right.status);
+  }
+  get sourcesUsable(): boolean {
+    return [this.left, this.right].every((source) => ['empty', 'ready', 'unknown'].includes(source.status));
+  }
+
+  get hasRequiredInputs(): boolean {
+    if (!this.panel) return false;
+    return !(this.panel.left.inputs.length && this.currentLeft === undefined)
+      && !(this.panel.right.inputs.length && this.currentRight === undefined);
+  }
+
+  get isFresh(): boolean {
+    return !this.disabled && !this.stale && this.resultSnapshot !== undefined
+      && this.resultSnapshot === this.parametersSignature() && !this.isLoading && this.sourcesUsable;
+  }
+
+  private get currentLeft(): Parameters | undefined {
+    const value = this.input ? this.input.left : this.leftInputs;
+    return value ?? (this.panel && !this.panel.left.inputs.length ? {} : undefined);
+  }
+  private get currentRight(): Parameters | undefined {
+    const value = this.input ? this.input.right : this.rightInputs;
+    return value ?? (this.panel && !this.panel.right.inputs.length ? {} : undefined);
+  }
+
+  private get panelUsesGeometry(): boolean {
+    return !!this.panel && [this.panel.left, this.panel.right]
+      .some((source) => source.inputs.some((input) => !!input.coordinate));
+  }
+
+  private snapshotSignature(snapshot: WfsComparisonSnapshot): string {
+    return JSON.stringify([snapshot.left, snapshot.right,
+      this.panelUsesGeometry ? snapshot.geometry : undefined]);
+  }
+
+  private parametersSignature(): string { return this.snapshotSignature(this.currentSnapshot()); }
+
+  private currentSnapshot(): WfsComparisonSnapshot {
+    return {left: this.currentLeft, right: this.currentRight,
+      geometry: this.input ? this.input.geometry : this.lastSnapshot?.geometry};
+  }
+
+  private rememberCurrentSnapshot(): WfsComparisonSnapshot {
+    const snapshot = this.currentSnapshot();
+    this.lastSnapshot = snapshot;
+    this.lastParametersSignature = this.parametersSignature();
+    return snapshot;
+  }
+
+  private autoRunInitial(): void {
     const mode = this.panel?.trigger?.mode ?? 'manual';
-    if (this.disabled || mode === 'manual') return;
-    if (mode === 'onOpen' && this.opened) return;
-    if (this.panel.left.inputs.length && this.leftInputs === undefined) return;
-    if (this.panel.right.inputs.length && this.rightInputs === undefined) return;
+    if (this.disabled || mode === 'manual') {
+      this.initialTriggerPending = false;
+      return;
+    }
+    if (mode === 'onOpen' && this.opened) {
+      this.initialTriggerPending = false;
+      return;
+    }
+    if (!this.hasRequiredInputs) return;
     if (mode === 'onOpen') this.opened = true;
-    const signature = JSON.stringify([this.leftInputs, this.rightInputs]);
-    if (signature === this.autoRunSignature) return;
+    this.initialTriggerPending = false;
     this.compare();
-    this.autoRunSignature = signature;
+  }
+
+  private handleInputChange(): void {
+    if (!this.panel) return;
+    const current = this.currentSnapshot();
+    const signature = this.parametersSignature();
+    if (this.lastParametersSignature === undefined) {
+      this.lastSnapshot = current;
+      this.lastParametersSignature = signature;
+      this.autoRunInitial();
+      return;
+    }
+    const structured = this.input;
+    const explicitChange = !!structured && (structured.changedFields.length > 0 || structured.geometryChanged);
+    if (signature === this.lastParametersSignature && !explicitChange) return;
+    const derived = this.lastSnapshot
+      ? deriveComparisonInput(this.panel, current, this.lastSnapshot) : undefined;
+    const change: WfsComparisonInput = {
+      mode: this.panel.trigger?.mode ?? 'manual',
+      left: current.left, right: current.right, geometry: current.geometry,
+      changedFields: [...new Set([...(structured?.changedFields ?? []), ...(derived?.changedFields ?? [])])],
+      geometryChanged: !!(structured?.geometryChanged || derived?.geometryChanged)
+    };
+    this.lastSnapshot = current;
+    this.lastParametersSignature = signature;
+    const hadVisibleResult = this.resultSnapshot !== undefined || this.rows.length > 0;
+    const wasLoading = this.isLoading;
+    this.cancelRequest();
+    this.invalidateActions();
+    this.selection.clear();
+    this.confirmation = undefined;
+    if (wasLoading) {
+      if (this.left.status === 'loading') this.left = {...initial(), status: 'waiting'};
+      if (this.right.status === 'loading') this.right = {...initial(), status: 'waiting'};
+      this.rows = [];
+      this.resultSnapshot = undefined;
+      this.stale = false;
+    } else if (hadVisibleResult) {
+      this.stale = true;
+    } else {
+      this.stale = false;
+    }
+    this.changeDetector.markForCheck();
+    if (this.initialTriggerPending && !this.disabled && (this.panel.trigger?.mode ?? 'manual') !== 'manual') {
+      this.autoRunInitial();
+      return;
+    }
+    if ((this.panel.trigger?.mode ?? 'manual') === 'onDependencyChange'
+        && comparisonInputObserved(this.panel, change)) {
+      this.compare();
+    }
+  }
+
+  refreshComparison(): void {
+    if (this.disabled || this.isLoading) return;
+    this.compare();
   }
 
   compare(): void {
     if (this.disabled) return;
-    this.clear();
-    this.run('left', this.panel.left, this.leftInputs);
-    this.run('right', this.panel.right, this.rightInputs);
+    this.resetResults();
+    this.invalidateActions();
+    const signature = this.parametersSignature();
+    this.rememberCurrentSnapshot();
+    if (!this.hasRequiredInputs) {
+      this.left = {...initial(), status: 'waiting'};
+      this.right = {...initial(), status: 'waiting'};
+      this.rows = [];
+      this.resultSnapshot = undefined;
+      this.stale = false;
+      this.changeDetector.markForCheck();
+      return;
+    }
+    this.resultSnapshot = signature;
+    this.stale = false;
+    const token = ++this.requestId;
+    const request = this.request;
+    this.run('left', this.panel.left, this.currentLeft, token, request, signature);
+    this.run('right', this.panel.right, this.currentRight, token, request, signature);
+    this.changeDetector.markForCheck();
   }
 
   selectable(row: QueryComparisonRow): boolean {
-    return !this.disabled && !!row.key && row.status !== 'invalid';
+    return this.isFresh && !!row.key && row.status !== 'invalid';
   }
 
   get selectableRows(): QueryComparisonRow[] {
     return this.rows.filter((row) => this.selectable(row));
   }
 
-  get allSelected(): boolean {
-    const rows = this.selectableRows;
-    return rows.length > 0 && rows.every((row) => this.selection.has(row.key!));
-  }
-
-  get partiallySelected(): boolean {
-    const rows = this.selectableRows;
-    return rows.some((row) => this.selection.has(row.key!)) && !this.allSelected;
-  }
-
-  select(row: QueryComparisonRow, checked: boolean): void {
-    if (!this.selectable(row)) return;
-    if (checked) this.selection.add(row.key!);
-    else this.selection.delete(row.key!);
-    this.confirmation = undefined;
-  }
-
-  toggleAll(checked: boolean): void {
-    if (this.disabled) return;
-    this.selection.clear();
-    if (checked) {
-      for (const row of this.selectableRows) this.selection.add(row.key!);
+  onGridSelectionChange(rows: QueryComparisonRow[]): void {
+    if (!this.isFresh) {
+      this.selection = new Set();
+      this.confirmation = undefined;
+      return;
     }
+    this.selection = new Set(rows.filter((row) => this.selectable(row)).flatMap((row) => row.key ? [row.key] : []));
     this.confirmation = undefined;
+  }
+
+  private buildColumnDefs(): void {
+    if (!this.panel) return;
+    this.columnDefs = [
+      {field: 'key', headerName: this.translate.instant('wfsQuery.key'), minWidth: 140,
+        valueGetter: (params) => params.data?.key ?? '—'},
+      {field: 'status', headerName: this.translate.instant('wfsQuery.provenance'), minWidth: 140,
+        cellRenderer: WfsComparisonProvenanceCellComponent}
+    ];
+    for (const {source, side} of [
+      {source: this.panel.left, side: 'left'},
+      {source: this.panel.right, side: 'right'}
+    ] as const) {
+      for (const [index, column] of source.columns.entries()) {
+        this.columnDefs.push({
+          colId: `${source.label}-${index}-${column.path}`,
+          headerName: `${source.label} · ${column.label}`,
+          minWidth: 160,
+          valueGetter: (params) => this.cell(params.data?.[side], column.path)
+        });
+      }
+    }
   }
 
   outcome(action: WfsComparisonAction) {
@@ -222,7 +385,7 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
   }
 
   verify(): void {
-    if (!this.actionContext || this.actionBlocked || this.actionBusy) return;
+    if (!this.isFresh || !this.actionContext || this.actionBlocked || this.actionBusy) return;
     this.actionBusy = true;
     this.verificationStatus = 'loading';
     this.actionRequest.add(this.actionService.verify(this.actionContext).subscribe({
@@ -235,8 +398,8 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
   }
 
   canExecute(action: WfsComparisonAction): boolean {
-    return (this.verified || !this.requiresVerification) && !this.actionBlocked && !this.actionBusy && this.outcome(action) !== 'unknown'
-      && [this.left, this.right].every((source) => ['empty', 'ready', 'unknown'].includes(source.status))
+    return this.isFresh && (this.verified || !this.requiresVerification) && !this.actionBlocked && !this.actionBusy
+      && this.outcome(action) !== 'unknown'
       && this.rows.filter((row) => row.key && this.selection.has(row.key)).every((row) => !!row[action.source])
       && this.selection.size > 0 && this.selection.size <= action.maxItems;
   }
@@ -280,7 +443,7 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
   }
 
   reconcile(action: WfsComparisonAction): void {
-    if (!this.actionContext || this.actionBlocked || this.actionBusy) return;
+    if (!this.isFresh || !this.actionContext || this.actionBlocked || this.actionBusy) return;
     this.actionBusy = true;
     this.actionRequest.add(this.actionService.reconcile(this.actionContext, action.taskId).subscribe((outcome) => {
       this.finishAction();
@@ -295,32 +458,54 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
     this.changeDetector.markForCheck();
   }
 
+  private invalidateActions(): void {
+    this.actionRequest.unsubscribe();
+    this.actionRequest = new Subscription();
+    this.actionBusy = false;
+    this.verified = false;
+    this.verificationStatus = '';
+    this.confirmation = undefined;
+  }
+
+  private cancelRequest(): void {
+    this.requestId++;
+    this.request.unsubscribe();
+    this.request = new Subscription();
+  }
+
   cell(row: Record<string, unknown> | undefined, path: string): string {
     try { return String(queryKey(row, path)); } catch { return '—'; }
   }
 
-  private clear(): void {
-    this.request.unsubscribe();
-    this.request = new Subscription();
+  private resetPanelState(): void {
+    this.resetResults();
+    this.lastSnapshot = undefined;
+    this.lastParametersSignature = undefined;
+  }
+
+  private resetResults(): void {
+    this.cancelRequest();
     this.left = initial();
     this.right = initial();
     this.rows = [];
     this.selection.clear();
     this.confirmation = undefined;
-    this.autoRunSignature = '';
+    this.stale = false;
+    this.resultSnapshot = undefined;
   }
 
-  private run(side: 'left' | 'right', source: WfsComparisonSource, inputs?: Parameters): void {
+  private run(side: 'left' | 'right', source: WfsComparisonSource, inputs: Parameters | undefined,
+    token: number, request: Subscription, signature: string): void {
+    const current = () => this.request === request && this.requestId === token && this.parametersSignature() === signature;
     if (!inputs) {
-      this.setState(side, {...initial(), status: 'waiting'});
+      this.setState(side, {...initial(), status: 'waiting'}, signature, current);
       return;
     }
-    this.setState(side, {...initial(), status: 'loading'});
-    const request = this.request;
+    this.setState(side, {...initial(), status: 'loading'}, signature, current);
     try {
       request.add(this.read(source.queryTaskId, inputs).subscribe({
         next: (response) => {
-          if (this.request !== request) return;
+          if (!current()) return;
           try {
             const result = response.complete !== true && source.countPath
               ? countedQueryRows(response.body, source.itemsPath, source.countPath)
@@ -330,23 +515,30 @@ export class WfsQueryComparisonComponent implements OnChanges, OnDestroy {
             const complete = result.complete && !response.truncated && rows.length <= MAX_ROWS;
             this.setState(side, {rows: rows.slice(0, MAX_ROWS),
               status: complete ? (rows.length ? 'ready' : 'empty') : 'unknown',
-              truncated: response.truncated || rows.length > MAX_ROWS, complete});
-          } catch { this.setState(side, {...initial(), status: 'invalidResponse'}); }
+              truncated: response.truncated || rows.length > MAX_ROWS, complete}, signature, current);
+          } catch { this.setState(side, {...initial(), status: 'invalidResponse'}, signature, current); }
         },
         error: (error: unknown) => {
-          if (this.request === request) this.setState(side, {...initial(),
-            status: error instanceof QueryResponseFormatError ? 'invalidResponse' : 'error'});
+          if (current()) this.setState(side, {...initial(),
+            status: error instanceof QueryResponseFormatError ? 'invalidResponse' : 'error'}, signature, current);
         }
       }));
-    } catch (error) { this.setState(side, {...initial(), status: error instanceof InvalidQueryInputError ? 'waiting' : 'error'}); }
+    } catch (error) {
+      if (current()) this.setState(side, {...initial(),
+        status: error instanceof InvalidQueryInputError ? 'waiting' : 'error'}, signature, current);
+    }
   }
 
-  private setState(side: 'left' | 'right', state: SourceState): void {
+  private setState(side: 'left' | 'right', state: SourceState, signature: string,
+    current: () => boolean): void {
+    if (!current()) return;
     this[side] = state;
     this.selection.clear();
+    this.confirmation = undefined;
     const complete = (result: SourceState) => result.complete && !result.truncated;
     this.rows = compareQueryRows(this.left.rows, this.right.rows, this.panel.left.keyPath, this.panel.right.keyPath,
       complete(this.left), complete(this.right));
+    this.resultSnapshot = signature;
     this.changeDetector.markForCheck();
   }
 }

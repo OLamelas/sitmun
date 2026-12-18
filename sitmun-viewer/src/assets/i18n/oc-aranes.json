@@ -23,6 +23,8 @@
   "wfsQuery.keep": "Conservar era valor",
   "wfsQuery.pending": "Trigatz un resultat nau, mercatz eth camp coma nul s’ei possible o restauratz era entrada originau.",
   "wfsQuery.compare": "Comparar es hònts",
+  "wfsQuery.staleResults": "Es resultats non corresponden as entrades actuals. Non se pòden executar accions enquia que actualizes la comparacion.",
+  "wfsQuery.refreshComparison": "Actualiza la comparacion",
   "wfsQuery.selection": "Seleccion",
   "wfsQuery.selectAll": "Seleccionar totes es hilères",
   "wfsQuery.deselectAll": "Desseleccionar totes es hilères",

@@ -3,6 +3,8 @@
 @use 'dimensions';
 
 @import '@angular/material/prebuilt-themes/indigo-pink.css';
+@import '@ag-grid-community/styles/ag-grid.css';
+@import '@ag-grid-community/styles/ag-theme-material.css';
 
 /* You can add global styles to this file, and also import other style files */
 
@@ -14,6 +16,15 @@ body {
 
   background-color: white;
 
+}
+
+.ag-theme-material {
+  --ag-odd-row-background-color: rgba(0, 0, 0, 0.02);
+  --ag-row-hover-color: rgba(0, 0, 0, 0.06);
+  --ag-material-primary-color: #ff9800;
+  --ag-checkbox-checked-color: #ff9800;
+  --ag-checkbox-indeterminate-color: #ff9800;
+  --ag-selected-row-background-color: rgba(255, 152, 0, 0.12);
 }
 
 .tc-ctl-lcat .sitmun-lcat-radio-label {

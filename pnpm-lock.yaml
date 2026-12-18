@@ -1208,6 +1208,18 @@ importers:
 
   sitmun-viewer:
     dependencies:
+      '@ag-grid-community/angular':
+        specifier: 'catalog:'
+        version: 32.3.9(@ag-grid-community/core@32.3.9)(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.15.1))
+      '@ag-grid-community/client-side-row-model':
+        specifier: 'catalog:'
+        version: 32.3.9
+      '@ag-grid-community/core':
+        specifier: 'catalog:'
+        version: 32.3.9
+      '@ag-grid-community/styles':
+        specifier: 'catalog:'
+        version: 32.3.9
       '@angular/animations':
         specifier: 'catalog:'
         version: 22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)(zone.js@0.15.1))

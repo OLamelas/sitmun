@@ -31,7 +31,8 @@ export default defineConfig({
       command: 'pnpm run e2e:backend',
       cwd: repoRoot,
       url: `${urls.backend}/api/dashboard/health`,
-      timeout: 180_000,
+      // Gradle and Spring startup can exceed three minutes on WSL/Windows filesystems.
+      timeout: 600_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     },

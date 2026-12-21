@@ -92,6 +92,105 @@ const STUB_WMS_URL = `${urls.wmsStub}/wms`;
 const STUB_LEGEND_URL = `${urls.wmsStub}/legend`;
 const STUB_WFS_URL = `${urls.wmsStub}/wfs`;
 const WFS_TYPE_NAME = 'e2e_wfs_point';
+const EDIT_NAMESPACE = 'urn:sitmun:e2e:addresses';
+const EDIT_SCHEMA = `
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:gml="http://www.opengis.net/gml"
+  xmlns:a="${EDIT_NAMESPACE}" targetNamespace="${EDIT_NAMESPACE}" elementFormDefault="qualified">
+  <xsd:element name="address" type="a:AddressType"/>
+  <xsd:complexType name="AddressType">
+    <xsd:sequence>
+      <xsd:element name="street" type="xsd:string"/>
+      <xsd:element name="portal" type="xsd:string"/>
+      <xsd:element name="geometry" type="gml:PointPropertyType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+</xsd:schema>`;
+function editCapabilities(path) {
+  const endpoint = `${urls.wmsStub}${path}`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<wfs:WFS_Capabilities xmlns:wfs="http://www.opengis.net/wfs" xmlns:ows="http://www.opengis.net/ows"
+  xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:a="${EDIT_NAMESPACE}" version="1.1.0">
+  <ows:ServiceIdentification>
+    <ows:Title>E2E WFS edit service</ows:Title>
+    <ows:ServiceType>WFS</ows:ServiceType>
+    <ows:ServiceTypeVersion>1.1.0</ows:ServiceTypeVersion>
+  </ows:ServiceIdentification>
+  <ows:OperationsMetadata>
+    <ows:Operation name="GetFeature"><ows:DCP><ows:HTTP><ows:Get xlink:href="${endpoint}"/></ows:HTTP></ows:DCP></ows:Operation>
+    <ows:Operation name="DescribeFeatureType"><ows:DCP><ows:HTTP><ows:Get xlink:href="${endpoint}"/></ows:HTTP></ows:DCP></ows:Operation>
+    <ows:Operation name="Transaction"><ows:DCP><ows:HTTP><ows:Post xlink:href="${endpoint}"/></ows:HTTP></ows:DCP></ows:Operation>
+  </ows:OperationsMetadata>
+  <wfs:FeatureTypeList>
+    <wfs:FeatureType>
+      <wfs:Name>a:address</wfs:Name><wfs:Title>Address</wfs:Title>
+      <wfs:DefaultSRS>urn:ogc:def:crs:EPSG::25831</wfs:DefaultSRS>
+    </wfs:FeatureType>
+  </wfs:FeatureTypeList>
+</wfs:WFS_Capabilities>`;
+}
+const editProperties = new Map();
+
+function addressWfs(method, path, url, req, res) {
+  // The SITNA capabilities parser preserves namespace prefixes for HTTP URIs.
+  const namespace = path.includes('/map-save-') ? 'https://sitmun.org/e2e/addresses' : EDIT_NAMESPACE;
+  const operation = [...url.searchParams].find(([name]) => name.toUpperCase() === 'REQUEST')?.[1]?.toLowerCase();
+  if (operation !== 'getcapabilities') {
+    console.error(`[e2e-wms-stub] WFS ${method} ${operation || 'transaction'} ${path}`);
+  }
+  if (method === 'GET' && ['getcapabilities', 'describefeaturetype'].includes(operation)) {
+    res.writeHead(200, {'Content-Type': 'application/xml'});
+    res.end((operation === 'getcapabilities' ? editCapabilities(path) : EDIT_SCHEMA)
+      .replaceAll(EDIT_NAMESPACE, namespace));
+    return;
+  }
+  if (method === 'GET' && operation === 'getfeature') {
+    const properties = editProperties.get(path) ?? {street: 'C001', portal: '0001'};
+    const outputFormat = [...url.searchParams].find(([name]) => name.toLowerCase() === 'outputformat')?.[1] ?? '';
+    if (outputFormat.toLowerCase().includes('json')) {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({type: 'FeatureCollection', features: [{
+        type: 'Feature', id: 'address.1', geometry: {type: 'Point', coordinates: [422500, 4608500]},
+        properties
+      }]}));
+      return;
+    }
+    res.writeHead(200, {'Content-Type': 'application/xml'});
+    res.end(`<?xml version="1.0" encoding="UTF-8"?>
+<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml"
+  xmlns:a="${namespace}">
+  <gml:featureMember><a:address fid="address.1">
+    <a:street>${properties.street}</a:street><a:portal>${properties.portal}</a:portal>
+    <a:geometry><gml:Point srsName="urn:ogc:def:crs:EPSG::25831"><gml:coordinates>422500,4608500</gml:coordinates></gml:Point></a:geometry>
+  </a:address></gml:featureMember>
+</wfs:FeatureCollection>`);
+    return;
+  }
+  if (method === 'POST') {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      // OpenLayers writes unprefixed WFS elements; other clients use wfs:.
+      const property = (field) => body.match(new RegExp(
+        `<(?:[\\w.-]+:)?Name(?:\\s[^>]*)?>\\s*(?:[\\w.-]+:)?${field}\\s*</(?:[\\w.-]+:)?Name>\\s*` +
+        `<(?:[\\w.-]+:)?Value(?:\\s[^>]*)?>([^<]+)</(?:[\\w.-]+:)?Value>`
+      ))?.[1];
+      const street = property('street');
+      const portal = property('portal');
+      if (!street || !portal || !body.includes('fid="address.1"')) {
+        res.writeHead(400).end();
+        return;
+      }
+      editProperties.set(path, {street, portal});
+      res.writeHead(200, {'Content-Type': 'application/xml'});
+      res.end(`<wfs:TransactionResponse xmlns:wfs="http://www.opengis.net/wfs">
+        <wfs:TransactionSummary><wfs:totalUpdated>1</wfs:totalUpdated></wfs:TransactionSummary>
+      </wfs:TransactionResponse>`);
+    });
+    return;
+  }
+  res.writeHead(405).end();
+}
 
 const WFS_CAPABILITIES_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <wfs:WFS_Capabilities version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs" xmlns:ows="http://www.opengis.net/ows" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -368,9 +467,36 @@ const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', urls.wmsStub);
   const method = req.method ?? 'GET';
 
+  if (url.pathname.startsWith('/field-query/')) {
+    console.error(`[e2e-wms-stub] ${method} ${url.pathname}`);
+  }
+
+  if (/^\/wfs-edit\/[a-z0-9-]+\/wfs$/.test(url.pathname)) {
+    addressWfs(method, url.pathname, url, req, res);
+    return;
+  }
+
   if (method === 'GET' && url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
+    return;
+  }
+
+  const portals = url.pathname.match(/^\/field-query\/streets\/([^/]+)\/portals$/);
+  if (method === 'GET' && portals) {
+    const street = decodeURIComponent(portals[1]);
+    const district = url.searchParams.get('district');
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({dades: {portals: [{codi: '0012', adreca: {nom: '12 bis'}, street, district}]}}));
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/field-query/map/streets') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({results: [
+      {geometry: {type: 'LineString', coordinates: [[422000, 4608000], [423000, 4609000]]},
+        code: 'C034', portal: '0012', name: 'Carrer Major', label: 'Carrer Major'}
+    ]}));
     return;
   }
 
@@ -624,9 +750,11 @@ const server = createServer((req, res) => {
     const authorization = req.headers.authorization;
     const accepted = !authorization || authorization === EXPECTED_AUTH;
     const requestName = requestNameOf(url);
-    console.error(
-      `[e2e-wms-stub] ${method} /wfs request=${requestName || 'capabilities'} basicAuth=${authorization ? (authorization === EXPECTED_AUTH ? 'accepted' : 'rejected') : 'none'}`,
-    );
+    if (requestName !== 'getcapabilities') {
+      console.error(
+        `[e2e-wms-stub] ${method} /wfs request=${requestName || 'unknown'} basicAuth=${authorization ? (authorization === EXPECTED_AUTH ? 'accepted' : 'rejected') : 'none'}`,
+      );
+    }
     rememberQuery(url);
     if (!accepted) {
       res.writeHead(401, {
